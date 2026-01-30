@@ -9,34 +9,18 @@ use std::{
     time::Duration,
 };
 
-use clap::{Args, Parser, Subcommand};
-use parse_display::{Display, FromStr};
-
+use clap::{Parser, Subcommand};
 const DEFAULT_TIMEOUT_MS: u64 = 750;
 
 #[derive(Parser, Debug)]
 #[command(name = "haas-stats", version, about = "Haas MTConnect utility")]
 struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Subcommand, Debug)]
-#[command(rename_all = "kebab-case")]
-enum Command {
-    Mtconnect(MtConnectArgs),
-}
-
-#[derive(Args, Debug)]
-struct MtConnectArgs {
     #[arg(long, default_value = "192.168.1.246")]
     ip: IpAddr,
     #[arg(long, default_value_t = 8082)]
     port: u16,
     #[arg(long)]
     device: Option<String>,
-    #[arg(long, default_value_t = Endpoint::Current)]
-    endpoint: Endpoint,
     #[arg(long)]
     path: Option<String>,
     #[arg(long)]
@@ -44,17 +28,17 @@ struct MtConnectArgs {
     #[arg(long, default_value_t = DEFAULT_TIMEOUT_MS)]
     timeout_ms: u64,
     #[arg(long)]
-    list_devices: bool,
-    #[arg(long, conflicts_with = "list_devices")]
     json: bool,
-    #[arg(long, conflicts_with = "list_devices", conflicts_with = "json")]
+    #[arg(long, conflicts_with = "json")]
     xml: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Display, FromStr)]
-#[display(style = "lowercase")]
-enum Endpoint {
-    Root,
+#[derive(Subcommand, Debug, Clone, Copy, PartialEq, Eq)]
+#[command(rename_all = "kebab-case")]
+enum Command {
+    ListDevices,
     Probe,
     Current,
     Sample,
@@ -69,31 +53,46 @@ fn main() {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let cli = Cli::parse();
-    match cli.command {
-        Command::Mtconnect(args) => run_mtconnect(args),
-    }
+    run_command(cli)
 }
 
-fn run_mtconnect(args: MtConnectArgs) -> Result<(), Box<dyn Error>> {
+fn run_command(args: Cli) -> Result<(), Box<dyn Error>> {
     let timeout = Duration::from_millis(args.timeout_ms);
-    if args.list_devices {
-        let devices = discover_devices(args.ip, args.port, timeout)?;
-        if devices.is_empty() {
-            println!("No devices found at http://{}:{}/", args.ip, args.port);
-        } else {
-            println!("Devices:");
-            for device in devices {
-                println!("  {device}");
-            }
+    let command = args.command.unwrap_or(Command::Current);
+
+    if command == Command::ListDevices {
+        if args.xml {
+            return Err("--xml is not supported for list-devices".into());
         }
+        if args.path.is_some() {
+            return Err("--path is not supported for list-devices".into());
+        }
+        if args.device.is_some() {
+            return Err("--device is not supported for list-devices".into());
+        }
+
+        let devices = discover_devices(args.ip, args.port, timeout)?;
+        let json = serde_json::to_string_pretty(&devices)?;
+
+        if let Some(out) = &args.out {
+            fs::write(out, &json)?;
+            println!("Wrote {} bytes to {}", json.len(), out.display());
+        } else {
+            println!("{json}");
+        }
+
         return Ok(());
     }
 
     let path = if let Some(raw) = args.path {
         normalize_path(&raw)
-    } else if args.endpoint == Endpoint::Root {
-        "/".to_string()
     } else {
+        let endpoint = match command {
+            Command::Probe => "probe",
+            Command::Current => "current",
+            Command::Sample => "sample",
+            Command::ListDevices => unreachable!("list-devices handled earlier"),
+        };
         let device = match args.device {
             Some(device) => device,
             None => {
@@ -113,7 +112,7 @@ fn run_mtconnect(args: MtConnectArgs) -> Result<(), Box<dyn Error>> {
                 }
             }
         };
-        format!("/{}/{}", device, args.endpoint)
+        format!("/{device}/{endpoint}")
     };
 
     let body = http_get(args.ip, args.port, &path, timeout)?;
