@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use std::{collections::HashMap, fmt::Write};
+
 use parse_display::{Display, FromStr};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -735,6 +737,42 @@ impl<'de> Deserialize<'de> for Timestamp {
     }
 }
 
+pub type UnitsMap = HashMap<String, Unit>;
+
+pub fn collect_units(devices: &MtConnectDevices) -> UnitsMap {
+    let mut units = HashMap::new();
+    for device in &devices.devices.devices {
+        add_units_from_data_items(&mut units, device.data_items.as_ref());
+        if let Some(components) = &device.components {
+            add_units_from_components(&mut units, components);
+        }
+    }
+    units
+}
+
+fn add_units_from_components(units: &mut UnitsMap, components: &Components) {
+    for component in &components.components {
+        let component = component.component();
+        add_units_from_data_items(units, component.data_items.as_ref());
+        if let Some(children) = &component.components {
+            add_units_from_components(units, children);
+        }
+    }
+}
+
+fn add_units_from_data_items(units: &mut UnitsMap, data_items: Option<&DataItems>) {
+    let Some(data_items) = data_items else {
+        return;
+    };
+
+    for item in &data_items.items {
+        let unit = item.units.or(item.native_units);
+        if let Some(unit) = unit {
+            units.insert(item.id.0.clone(), unit);
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(tag = "document", content = "data")]
 pub enum ParsedDocument {
@@ -747,6 +785,13 @@ impl ParsedDocument {
         match self {
             ParsedDocument::Devices(devices) => devices.summary(),
             ParsedDocument::Streams(streams) => streams.summary(),
+        }
+    }
+
+    pub fn human(&self, units: Option<&UnitsMap>) -> String {
+        match self {
+            ParsedDocument::Devices(devices) => render_devices_human(devices),
+            ParsedDocument::Streams(streams) => render_streams_human(streams, units),
         }
     }
 }
@@ -769,6 +814,560 @@ pub fn parse_any(xml: &str) -> Result<ParsedDocument, String> {
             )),
         },
     }
+}
+
+fn render_devices_human(devices: &MtConnectDevices) -> String {
+    let mut out = String::new();
+    let header = &devices.header;
+    let _ = writeln!(out, "MTConnect Devices");
+    let _ = writeln!(
+        out,
+        "Created: {}  Sender: {}  Version: {}  Instance: {}",
+        header.creation_time, header.sender, header.version, header.instance_id
+    );
+    let _ = writeln!(out, "Devices: {}", devices.devices.devices.len());
+
+    for device in &devices.devices.devices {
+        let _ = writeln!(out);
+        if let Some(uuid) = &device.uuid {
+            let _ = writeln!(out, "Device: {} ({uuid})", device.name);
+        } else {
+            let _ = writeln!(out, "Device: {}", device.name);
+        }
+
+        if let Some(description) = &device.description {
+            if let Some(manufacturer) = &description.manufacturer {
+                let _ = writeln!(out, "  Manufacturer: {manufacturer}");
+            }
+            if let Some(model) = &description.model {
+                let _ = writeln!(out, "  Model: {model}");
+            }
+            if let Some(serial) = &description.serial_number {
+                let _ = writeln!(out, "  Serial: {serial}");
+            }
+            if let Some(version) = &description.software_version {
+                let _ = writeln!(out, "  Software: {version}");
+            }
+            if let Some(machine_type) = &description.machine_type {
+                let _ = writeln!(out, "  Type: {machine_type}");
+            }
+        }
+    }
+
+    out
+}
+
+fn render_streams_human(streams: &MtConnectStreams, units: Option<&UnitsMap>) -> String {
+    let mut out = String::new();
+    let header = &streams.header;
+    let _ = writeln!(out, "MTConnect Streams");
+    let _ = writeln!(
+        out,
+        "Created: {}  Instance: {}  Seq: {}-{} next {}",
+        header.creation_time, header.instance_id, header.first_sequence, header.last_sequence, header.next_sequence
+    );
+
+    for device in &streams.streams.device_streams {
+        let _ = writeln!(out);
+        if let Some(uuid) = &device.uuid {
+            let _ = writeln!(out, "Device: {} ({uuid})", device.name);
+        } else {
+            let _ = writeln!(out, "Device: {}", device.name);
+        }
+
+        let status = build_status_line(device);
+        if !status.is_empty() {
+            let _ = writeln!(out, "Status: {}", status.join("  "));
+        }
+
+        for component in &device.component_streams {
+            let _ = writeln!(out);
+            if let Some(name) = &component.name {
+                let _ = writeln!(out, "  Component: {} ({name})", component.component);
+            } else {
+                let _ = writeln!(out, "  Component: {}", component.component);
+            }
+
+            if let Some(samples) = &component.samples {
+                let lines = sample_lines(samples, units);
+                render_key_values(&mut out, "Samples", 4, &lines);
+            }
+
+            if let Some(events) = &component.events {
+                let lines = event_lines(events, units);
+                render_event_lines(&mut out, "Events", 4, &lines);
+            }
+
+            if let Some(condition) = &component.condition {
+                let lines = condition_lines(condition);
+                render_condition_lines(&mut out, "Conditions", 4, &lines);
+            }
+        }
+    }
+
+    out
+}
+
+fn build_status_line(device: &DeviceStream) -> Vec<String> {
+    let mut availability = None;
+    let mut execution = None;
+    let mut controller_mode = None;
+    let mut emergency_stop = None;
+    let mut active_axes = None;
+
+    for component in &device.component_streams {
+        if let Some(samples) = &component.samples {
+            for item in &samples.items {
+                if let Some((_label, value, _)) = stream_data_parts(item) {
+                    if status_kind(item) == StatusKind::ActiveAxes && active_axes.is_none() {
+                        active_axes = Some(format_data_value(value.value.as_ref(), ValueStyle::Raw));
+                    }
+                }
+            }
+        }
+
+        if let Some(events) = &component.events {
+            for item in &events.items {
+                if let Some((_label, value, style)) = stream_data_parts(item) {
+                    match status_kind(item) {
+                        StatusKind::Availability => {
+                            if availability.is_none() {
+                                availability = Some(format_data_value(value.value.as_ref(), style));
+                            }
+                        }
+                        StatusKind::Execution => {
+                            if execution.is_none() {
+                                execution = Some(format_data_value(value.value.as_ref(), style));
+                            }
+                        }
+                        StatusKind::ControllerMode => {
+                            if controller_mode.is_none() {
+                                controller_mode = Some(format_data_value(value.value.as_ref(), style));
+                            }
+                        }
+                        StatusKind::EmergencyStop => {
+                            if emergency_stop.is_none() {
+                                emergency_stop = Some(format_data_value(value.value.as_ref(), style));
+                            }
+                        }
+                        StatusKind::ActiveAxes => {
+                            if active_axes.is_none() {
+                                active_axes = Some(format_data_value(value.value.as_ref(), ValueStyle::Raw));
+                            }
+                        }
+                        StatusKind::None => {}
+                    }
+                }
+            }
+        }
+    }
+
+    let mut status = Vec::new();
+    if let Some(value) = availability {
+        status.push(format!("Availability: {value}"));
+    }
+    if let Some(value) = execution {
+        status.push(format!("Execution: {value}"));
+    }
+    if let Some(value) = controller_mode {
+        status.push(format!("Mode: {value}"));
+    }
+    if let Some(value) = emergency_stop {
+        status.push(format!("E-Stop: {value}"));
+    }
+    if let Some(value) = active_axes {
+        status.push(format!("Axes: {value}"));
+    }
+    status
+}
+
+fn sample_lines(samples: &DataSection, units: Option<&UnitsMap>) -> Vec<KeyValueLine> {
+    samples
+        .items
+        .iter()
+        .filter_map(|item| stream_data_to_key_value(item, units))
+        .collect()
+}
+
+fn event_lines(events: &DataSection, units: Option<&UnitsMap>) -> Vec<EventLine> {
+    let mut lines = Vec::new();
+    for item in &events.items {
+        lines.extend(stream_data_to_event_lines(item, units));
+    }
+    lines
+}
+
+fn condition_lines(condition: &Condition) -> Vec<ConditionLine> {
+    let mut lines = Vec::new();
+    for item in &condition.items {
+        match item {
+            ConditionValue::Fault(data) => {
+                lines.push(build_condition_line("Fault", data));
+            }
+            ConditionValue::Warning(data) => {
+                lines.push(build_condition_line("Warning", data));
+            }
+            ConditionValue::Normal(data) => {
+                lines.push(build_condition_line("Normal", data));
+            }
+        }
+    }
+    lines
+}
+
+fn build_condition_line(severity: &'static str, data: &ConditionData) -> ConditionLine {
+    let mut detail = String::new();
+    if let Some(condition_type) = data.condition_type {
+        detail.push_str(&title_case(&condition_type.to_string()));
+    }
+
+    if let Some(name) = data.name.as_deref().filter(|value| !value.trim().is_empty()) {
+        if !detail.is_empty() {
+            detail.push(' ');
+        }
+        detail.push_str(name);
+    } else if !data.data_item_id.0.is_empty() {
+        if !detail.is_empty() {
+            detail.push(' ');
+        }
+        detail.push_str(&data.data_item_id.0);
+    }
+
+    let value = format_data_value(data.value.as_ref(), ValueStyle::Raw);
+    if detail.is_empty() {
+        detail = value;
+    } else {
+        detail.push_str(": ");
+        detail.push_str(&value);
+    }
+
+    ConditionLine {
+        time: format_time(&data.timestamp),
+        severity,
+        detail,
+    }
+}
+
+fn render_key_values(out: &mut String, title: &str, indent: usize, lines: &[KeyValueLine]) {
+    if lines.is_empty() {
+        return;
+    }
+    let indent = " ".repeat(indent);
+    let _ = writeln!(out, "{indent}{title}");
+    let max_label = lines.iter().map(|line| line.label.len()).max().unwrap_or(0);
+    for line in lines {
+        let _ = writeln!(
+            out,
+            "{indent}  {label:width$} {value}",
+            label = line.label,
+            value = line.value,
+            width = max_label
+        );
+    }
+}
+
+fn render_event_lines(out: &mut String, title: &str, indent: usize, lines: &[EventLine]) {
+    if lines.is_empty() {
+        return;
+    }
+    let indent = " ".repeat(indent);
+    let _ = writeln!(out, "{indent}{title}");
+    let max_label = lines.iter().map(|line| line.label.len()).max().unwrap_or(0);
+    for line in lines {
+        let _ = writeln!(
+            out,
+            "{indent}  {time:>8}  {label:width$} {value}",
+            time = line.time,
+            label = line.label,
+            value = line.value,
+            width = max_label
+        );
+    }
+}
+
+fn render_condition_lines(out: &mut String, title: &str, indent: usize, lines: &[ConditionLine]) {
+    if lines.is_empty() {
+        return;
+    }
+    let indent = " ".repeat(indent);
+    let _ = writeln!(out, "{indent}{title}");
+    let max_severity = lines.iter().map(|line| line.severity.len()).max().unwrap_or(0);
+    for line in lines {
+        let _ = writeln!(
+            out,
+            "{indent}  {time:>8}  {severity:width$} {detail}",
+            time = line.time,
+            severity = line.severity,
+            detail = line.detail,
+            width = max_severity
+        );
+    }
+}
+
+fn stream_data_to_key_value(data: &StreamData, units: Option<&UnitsMap>) -> Option<KeyValueLine> {
+    let (label, value, style) = stream_data_parts(data)?;
+    let label = format_label(label, value.name.as_deref(), &value.data_item_id, value.sub_type);
+    let mut rendered = format_data_value(value.value.as_ref(), style);
+    if let Some(unit) = lookup_unit(units, &value.data_item_id) {
+        if matches!(value.value.as_ref(), Some(DataValue::Number(_))) {
+            let unit_label = unit_label(unit);
+            if !unit_label.is_empty() {
+                rendered = format!("{rendered} {unit_label}");
+            }
+        }
+    }
+    Some(KeyValueLine { label, value: rendered })
+}
+
+fn stream_data_to_event_lines(data: &StreamData, units: Option<&UnitsMap>) -> Vec<EventLine> {
+    match data {
+        StreamData::Message(message) => {
+            let mut lines = Vec::new();
+            let label = format_label(
+                "Message",
+                message.meta.name.as_deref(),
+                &message.meta.data_item_id,
+                None,
+            );
+            let value = format_data_value(message.meta.value.as_ref(), ValueStyle::Raw);
+            lines.push(EventLine {
+                time: format_time(&message.meta.timestamp),
+                label,
+                value,
+            });
+            if let Some(alarms) = message.haas.as_ref().and_then(|haas| haas.alarms.as_ref()) {
+                for alarm in &alarms.alarms {
+                    let alarm_label = format!("Alarm {}", alarm.alarm_number);
+                    let alarm_value = alarm
+                        .text
+                        .as_deref()
+                        .filter(|text| !text.trim().is_empty())
+                        .unwrap_or("Unavailable")
+                        .to_string();
+                    lines.push(EventLine {
+                        time: format_time(&alarm.timestamp),
+                        label: alarm_label,
+                        value: alarm_value,
+                    });
+                }
+            }
+            lines
+        }
+        _ => {
+            let Some((label, value, style)) = stream_data_parts(data) else {
+                return Vec::new();
+            };
+            let label = format_label(label, value.name.as_deref(), &value.data_item_id, value.sub_type);
+            let mut rendered = format_data_value(value.value.as_ref(), style);
+            if let Some(unit) = lookup_unit(units, &value.data_item_id) {
+                if matches!(value.value.as_ref(), Some(DataValue::Number(_))) {
+                    let unit_label = unit_label(unit);
+                    if !unit_label.is_empty() {
+                        rendered = format!("{rendered} {unit_label}");
+                    }
+                }
+            }
+            vec![EventLine {
+                time: format_time(&value.timestamp),
+                label,
+                value: rendered,
+            }]
+        }
+    }
+}
+
+fn lookup_unit(units: Option<&UnitsMap>, id: &DataItemId) -> Option<Unit> {
+    units.and_then(|map| map.get(&id.0).copied())
+}
+
+fn unit_label(unit: Unit) -> &'static str {
+    match unit {
+        Unit::Degree => "deg",
+        Unit::Millimeter => "mm",
+        Unit::MillimeterPerMinute => "mm/min",
+        Unit::MillimeterPerSecond => "mm/s",
+        Unit::MillimeterPerSecondSquared => "mm/s^2",
+        Unit::Kilowatt => "kW",
+        Unit::Percent => "%",
+        Unit::RevolutionPerMinute => "rpm",
+        Unit::Second => "s",
+        Unit::Other => "",
+    }
+}
+
+fn format_label(base: &str, name: Option<&str>, id: &DataItemId, sub_type: Option<DataItemSubType>) -> String {
+    let mut label = base.to_string();
+    if let Some(name) = name.filter(|value| !value.trim().is_empty()) {
+        label.push_str(" (");
+        label.push_str(name);
+        label.push(')');
+    } else if !id.0.is_empty() {
+        label.push_str(" (");
+        label.push_str(&id.0);
+        label.push(')');
+    }
+    if let Some(sub_type) = sub_type {
+        label.push_str(" (");
+        label.push_str(match sub_type {
+            DataItemSubType::Actual => "actual",
+            DataItemSubType::Override => "override",
+        });
+        label.push(')');
+    }
+    label
+}
+
+fn format_data_value(value: Option<&DataValue>, style: ValueStyle) -> String {
+    let Some(value) = value else {
+        return "Unavailable".to_string();
+    };
+    match value {
+        DataValue::Bool(flag) => match style {
+            ValueStyle::Raw => flag.to_string(),
+            ValueStyle::TitleCase => {
+                if *flag {
+                    "True".to_string()
+                } else {
+                    "False".to_string()
+                }
+            }
+        },
+        DataValue::Number(number) => format_number(*number),
+        DataValue::Text(text) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return "Unavailable".to_string();
+            }
+            if trimmed.eq_ignore_ascii_case("unavailable") {
+                return "Unavailable".to_string();
+            }
+            match style {
+                ValueStyle::Raw => trimmed.to_string(),
+                ValueStyle::TitleCase => title_case(trimmed),
+            }
+        }
+    }
+}
+
+fn format_number(number: f64) -> String {
+    if number.is_nan() {
+        return "NaN".to_string();
+    }
+    if number.is_infinite() {
+        if number.is_sign_positive() {
+            return "Infinity".to_string();
+        }
+        return "-Infinity".to_string();
+    }
+    let mut rendered = format!("{number:.3}");
+    while rendered.contains('.') && rendered.ends_with('0') {
+        rendered.pop();
+    }
+    if rendered.ends_with('.') {
+        rendered.pop();
+    }
+    rendered
+}
+
+fn format_time(timestamp: &Timestamp) -> String {
+    let raw = timestamp.0.as_str();
+    let Some((_, time)) = raw.split_once('T') else {
+        return raw.to_string();
+    };
+    let time = time.trim_end_matches('Z');
+    let time = time.split('.').next().unwrap_or(time);
+    time.to_string()
+}
+
+fn title_case(raw: &str) -> String {
+    let mut rendered = String::new();
+    for (idx, part) in raw.split(['_', '-', ' ']).filter(|part| !part.is_empty()).enumerate() {
+        if idx > 0 {
+            rendered.push(' ');
+        }
+        if part.len() <= 3 && part.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit()) {
+            rendered.push_str(part);
+            continue;
+        }
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            rendered.push(first.to_ascii_uppercase());
+            for ch in chars {
+                rendered.push(ch.to_ascii_lowercase());
+            }
+        }
+    }
+    if rendered.is_empty() { raw.to_string() } else { rendered }
+}
+
+fn stream_data_parts(data: &StreamData) -> Option<(&'static str, &StreamValue, ValueStyle)> {
+    match data {
+        StreamData::AccumulatedTime(value) => Some(("Accumulated time", value, ValueStyle::Raw)),
+        StreamData::ActiveAxes(value) => Some(("Active axes", value, ValueStyle::Raw)),
+        StreamData::Availability(value) => Some(("Availability", value, ValueStyle::TitleCase)),
+        StreamData::AxisCoupling(value) => Some(("Axis coupling", value, ValueStyle::TitleCase)),
+        StreamData::AxisFeedrate(value) => Some(("Axis feedrate", value, ValueStyle::Raw)),
+        StreamData::ControllerMode(value) => Some(("Controller mode", value, ValueStyle::TitleCase)),
+        StreamData::EmergencyStop(value) => Some(("Emergency stop", value, ValueStyle::TitleCase)),
+        StreamData::Execution(value) => Some(("Execution", value, ValueStyle::TitleCase)),
+        StreamData::Load(value) => Some(("Load", value, ValueStyle::Raw)),
+        StreamData::Material(value) => Some(("Material", value, ValueStyle::Raw)),
+        StreamData::PathFeedrate(value) => Some(("Path feedrate", value, ValueStyle::Raw)),
+        StreamData::PathFeedrateOverride(value) => Some(("Feedrate override", value, ValueStyle::Raw)),
+        StreamData::PathPosition(value) => Some(("Path position", value, ValueStyle::Raw)),
+        StreamData::Position(value) => Some(("Position", value, ValueStyle::Raw)),
+        StreamData::Program(value) => Some(("Program", value, ValueStyle::Raw)),
+        StreamData::SpindleSpeed(value) => Some(("Spindle speed", value, ValueStyle::Raw)),
+        StreamData::WorkOffset(value) => Some(("Work offset", value, ValueStyle::Raw)),
+        StreamData::Message(_) => None,
+    }
+}
+
+fn status_kind(data: &StreamData) -> StatusKind {
+    match data {
+        StreamData::Availability(_) => StatusKind::Availability,
+        StreamData::Execution(_) => StatusKind::Execution,
+        StreamData::ControllerMode(_) => StatusKind::ControllerMode,
+        StreamData::EmergencyStop(_) => StatusKind::EmergencyStop,
+        StreamData::ActiveAxes(_) => StatusKind::ActiveAxes,
+        _ => StatusKind::None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusKind {
+    Availability,
+    Execution,
+    ControllerMode,
+    EmergencyStop,
+    ActiveAxes,
+    None,
+}
+
+#[derive(Debug)]
+struct KeyValueLine {
+    label: String,
+    value: String,
+}
+
+#[derive(Debug)]
+struct EventLine {
+    time: String,
+    label: String,
+    value: String,
+}
+
+#[derive(Debug)]
+struct ConditionLine {
+    time: String,
+    severity: &'static str,
+    detail: String,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ValueStyle {
+    Raw,
+    TitleCase,
 }
 
 #[cfg(test)]
@@ -803,9 +1402,12 @@ mod tests {
     const STREAMS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <MTConnectStreams>
   <Header creationTime="2026-01-30T21:02:32.256Z" sender="NGC" instanceId="1769797550" version="1.2.0.1.2" bufferSize="333" firstSequence="1" lastSequence="2" nextSequence="3"/>
-  <Streams>
+<Streams>
     <DeviceStream name="SMINIMILL" uuid="000">
       <ComponentStream component="Controller" componentId="cont1" name="MachineController">
+        <Samples>
+          <AxisFeedrate dataItemId="axisfeed" timestamp="2026-01-30T18:29:55.870Z" sequence="0" name="AxisFeedrate">120.0</AxisFeedrate>
+        </Samples>
         <Events>
           <Execution dataItemId="rstat" timestamp="2026-01-30T18:29:57.870Z" sequence="1" name="RunStatus">STOPPED</Execution>
           <Message dataItemId="elog" timestamp="2026-01-30T18:25:51.827Z" sequence="2" name="EventLog">EVENT LOG IS EMPTY</Message>
@@ -882,5 +1484,18 @@ mod tests {
 
         let result: Result<Header, _> = quick_xml::de::from_str(r#"<Header creationTime=""/>"#);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn renders_human_streams_with_units() {
+        let devices = parse_devices(DEVICES_XML).expect("devices xml should parse");
+        let units = collect_units(&devices);
+        let streams = parse_streams(STREAMS_XML).expect("streams xml should parse");
+        let doc = ParsedDocument::Streams(streams);
+        let human = doc.human(Some(&units));
+        assert!(human.contains("Axis feedrate"));
+        assert!(human.contains("mm/min"));
+        assert!(human.contains("Execution"));
+        assert!(human.contains("Stopped"));
     }
 }

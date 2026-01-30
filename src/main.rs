@@ -6,6 +6,7 @@ use std::{
     io::{Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
     path::PathBuf,
+    thread,
     time::Duration,
 };
 
@@ -27,10 +28,16 @@ struct Cli {
     out: Option<PathBuf>,
     #[arg(long, default_value_t = DEFAULT_TIMEOUT_MS)]
     timeout_ms: u64,
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["xml", "human"])]
     json: bool,
-    #[arg(long, conflicts_with = "json")]
+    #[arg(long, conflicts_with_all = ["json", "human"])]
     xml: bool,
+    #[arg(long, conflicts_with_all = ["json", "xml"])]
+    human: bool,
+    #[arg(long, conflicts_with_all = ["json", "xml"])]
+    follow: bool,
+    #[arg(long, default_value_t = 1000)]
+    interval_ms: u64,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -42,6 +49,13 @@ enum Command {
     Probe,
     Current,
     Sample,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OutputFormat {
+    Json,
+    Xml,
+    Human,
 }
 
 fn main() {
@@ -59,9 +73,10 @@ fn run() -> Result<(), Box<dyn Error>> {
 fn run_command(args: Cli) -> Result<(), Box<dyn Error>> {
     let timeout = Duration::from_millis(args.timeout_ms);
     let command = args.command.unwrap_or(Command::Current);
+    let output_format = resolve_output_format(&args);
 
     if command == Command::ListDevices {
-        if args.xml {
+        if output_format == OutputFormat::Xml {
             return Err("--xml is not supported for list-devices".into());
         }
         if args.path.is_some() {
@@ -70,68 +85,69 @@ fn run_command(args: Cli) -> Result<(), Box<dyn Error>> {
         if args.device.is_some() {
             return Err("--device is not supported for list-devices".into());
         }
-
-        let devices = discover_devices(args.ip, args.port, timeout)?;
-        let json = serde_json::to_string_pretty(&devices)?;
-
-        if let Some(out) = &args.out {
-            fs::write(out, &json)?;
-            println!("Wrote {} bytes to {}", json.len(), out.display());
-        } else {
-            println!("{json}");
+        if args.follow {
+            return Err("--follow is not supported for list-devices".into());
         }
 
+        let body = http_get(args.ip, args.port, "/", timeout)?;
+        let xml = String::from_utf8(body)?;
+        let devices = mtconnect::parse_devices(&xml)?;
+
+        match output_format {
+            OutputFormat::Human => {
+                let output = mtconnect::ParsedDocument::Devices(devices).human(None);
+                write_output(&output, args.out.as_ref())?;
+            }
+            OutputFormat::Json => {
+                let names = devices.device_names();
+                let json = serde_json::to_string_pretty(&names)?;
+                write_output(&json, args.out.as_ref())?;
+            }
+            OutputFormat::Xml => unreachable!("xml rejected earlier"),
+        }
         return Ok(());
     }
 
-    let path = if let Some(raw) = args.path {
-        normalize_path(&raw)
-    } else {
-        let endpoint = match command {
-            Command::Probe => "probe",
-            Command::Current => "current",
-            Command::Sample => "sample",
-            Command::ListDevices => unreachable!("list-devices handled earlier"),
-        };
-        let device = match args.device {
-            Some(device) => device,
-            None => {
-                let devices = discover_devices(args.ip, args.port, timeout)?;
-                match devices.len() {
-                    0 => {
-                        return Err(
-                            format!("No devices discovered at http://{}:{}/; try --path", args.ip, args.port).into(),
-                        );
-                    }
-                    1 => devices[0].clone(),
-                    _ => {
-                        return Err(
-                            format!("Multiple devices discovered ({devices:?}); pick one with --device").into(),
-                        );
-                    }
-                }
+    let (path, device_name) = resolve_path(&args, command, timeout)?;
+
+    let units = if output_format == OutputFormat::Human && command != Command::Probe {
+        match fetch_units(args.ip, args.port, device_name.as_deref(), timeout) {
+            Ok(units) => Some(units),
+            Err(err) => {
+                eprintln!("Warning: failed to load units from probe: {err}");
+                None
             }
-        };
-        format!("/{device}/{endpoint}")
+        }
+    } else {
+        None
     };
 
-    let body = http_get(args.ip, args.port, &path, timeout)?;
-
-    if let Some(out) = &args.out {
-        fs::write(out, &body)?;
-        println!("Wrote {} bytes to {}", body.len(), out.display());
+    if args.follow && output_format != OutputFormat::Human {
+        return Err("--follow requires human-readable output".into());
     }
 
-    if !args.xml {
-        let xml = String::from_utf8(body)?;
-        let parsed = mtconnect::parse_any(&xml).map_err(|err| format!("MTConnect parse error: {err}"))?;
-        let json = serde_json::to_string_pretty(&parsed)?;
-        println!("{json}");
-        return Ok(());
+    if args.follow && args.out.is_some() {
+        return Err("--follow cannot be used with --out".into());
     }
 
-    if args.out.is_none() {
-        println!("{}", String::from_utf8_lossy(&body));
+    let mut first = true;
+    loop {
+        let body = http_get(args.ip, args.port, &path, timeout)?;
+        let output = render_output(body, output_format, units.as_ref())?;
+
+        if args.follow {
+            if !first {
+                println!();
+            }
+            first = false;
+            println!("{output}");
+            let _ = std::io::stdout().flush();
+            thread::sleep(Duration::from_millis(args.interval_ms));
+            continue;
+        }
+
+        write_output(&output, args.out.as_ref())?;
+        break;
     }
 
     Ok(())
@@ -191,4 +207,92 @@ fn discover_devices(ip: IpAddr, port: u16, timeout: Duration) -> Result<Vec<Stri
     let body = String::from_utf8(body)?;
     let devices = mtconnect::parse_devices(&body)?;
     Ok(devices.device_names())
+}
+
+fn resolve_output_format(args: &Cli) -> OutputFormat {
+    if args.xml {
+        OutputFormat::Xml
+    } else if args.human || args.follow {
+        OutputFormat::Human
+    } else {
+        OutputFormat::Json
+    }
+}
+
+fn resolve_path(args: &Cli, command: Command, timeout: Duration) -> Result<(String, Option<String>), Box<dyn Error>> {
+    if let Some(raw) = &args.path {
+        return Ok((normalize_path(raw), None));
+    }
+
+    let endpoint = match command {
+        Command::Probe => "probe",
+        Command::Current => "current",
+        Command::Sample => "sample",
+        Command::ListDevices => unreachable!("list-devices handled earlier"),
+    };
+    let device = match &args.device {
+        Some(device) => device.clone(),
+        None => {
+            let devices = discover_devices(args.ip, args.port, timeout)?;
+            match devices.len() {
+                0 => {
+                    return Err(
+                        format!("No devices discovered at http://{}:{}/; try --path", args.ip, args.port).into(),
+                    );
+                }
+                1 => devices[0].clone(),
+                _ => {
+                    return Err(format!("Multiple devices discovered ({devices:?}); pick one with --device").into());
+                }
+            }
+        }
+    };
+
+    Ok((format!("/{device}/{endpoint}"), Some(device)))
+}
+
+fn fetch_units(
+    ip: IpAddr,
+    port: u16,
+    device_name: Option<&str>,
+    timeout: Duration,
+) -> Result<mtconnect::UnitsMap, Box<dyn Error>> {
+    let Some(device_name) = device_name else {
+        return Err("missing device name for probe lookup".into());
+    };
+    let path = format!("/{device_name}/probe");
+    let body = http_get(ip, port, &path, timeout)?;
+    let xml = String::from_utf8(body)?;
+    let devices = mtconnect::parse_devices(&xml)?;
+    Ok(mtconnect::collect_units(&devices))
+}
+
+fn render_output(
+    body: Vec<u8>,
+    output_format: OutputFormat,
+    units: Option<&mtconnect::UnitsMap>,
+) -> Result<String, Box<dyn Error>> {
+    match output_format {
+        OutputFormat::Xml => Ok(String::from_utf8(body)?),
+        OutputFormat::Json => {
+            let xml = String::from_utf8(body)?;
+            let parsed = mtconnect::parse_any(&xml).map_err(|err| format!("MTConnect parse error: {err}"))?;
+            Ok(serde_json::to_string_pretty(&parsed)?)
+        }
+        OutputFormat::Human => {
+            let xml = String::from_utf8(body)?;
+            let parsed = mtconnect::parse_any(&xml).map_err(|err| format!("MTConnect parse error: {err}"))?;
+            Ok(parsed.human(units))
+        }
+    }
+}
+
+fn write_output(output: &str, out: Option<&PathBuf>) -> Result<(), Box<dyn Error>> {
+    if let Some(out) = out {
+        fs::write(out, output)?;
+        println!("Wrote {} bytes to {}", output.len(), out.display());
+    } else {
+        println!("{output}");
+    }
+    Ok(())
 }
