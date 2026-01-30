@@ -235,6 +235,10 @@ pub enum ComponentElement {
     RotaryModel(Component),
     #[serde(rename = "Secondarysafetyposition")]
     SecondarySafetyPosition(Component),
+    #[serde(rename = "Settings")]
+    Settings(Component),
+    #[serde(rename = "Setting")]
+    Setting(Component),
     #[serde(rename = "Spindlecenterline")]
     SpindleCenterline(Component),
     #[serde(rename = "Spindles")]
@@ -284,6 +288,8 @@ impl ComponentElement {
             | ComponentElement::Program(component)
             | ComponentElement::RotaryModel(component)
             | ComponentElement::SecondarySafetyPosition(component)
+            | ComponentElement::Settings(component)
+            | ComponentElement::Setting(component)
             | ComponentElement::SpindleCenterline(component)
             | ComponentElement::Spindles(component)
             | ComponentElement::Tailstock(component)
@@ -616,15 +622,26 @@ pub enum DataItemSubType {
 pub enum Unit {
     Degree,
     Millimeter,
+    #[serde(rename = "MILLIMETER/MINUTE")]
+    #[display("MILLIMETER/MINUTE")]
+    MillimeterPerMinute,
+    #[serde(rename = "MILLIMETER/SECOND", alias = "MILLIMETER_PER_SECOND")]
+    #[display("MILLIMETER/SECOND")]
     MillimeterPerSecond,
     #[serde(rename = "MILLIMETER/SECOND^2")]
     #[display("MILLIMETER/SECOND^2")]
     MillimeterPerSecondSquared,
+    #[serde(rename = "KILOWATT")]
+    #[display("KILOWATT")]
+    Kilowatt,
     Percent,
     #[serde(rename = "REVOLUTION/MINUTE")]
     #[display("REVOLUTION/MINUTE")]
     RevolutionPerMinute,
     Second,
+    #[serde(rename = "OTHER")]
+    #[display("OTHER")]
+    Other,
 }
 
 #[derive(Display, FromStr, PartialEq, Eq, Debug, Serialize, Deserialize, Clone, Copy)]
@@ -733,6 +750,8 @@ mod tests {
       <Description manufacturer="Haas" model="SMINIMILL"/>
       <DataItems>
         <DataItem id="avail" category="EVENT" type="AVAILABILITY" name="Availability"/>
+        <DataItem id="axisfeed" category="SAMPLE" type="AXIS_FEEDRATE" name="AxisFeedrate" units="MILLIMETER/MINUTE"/>
+        <DataItem id="pathfeed" category="SAMPLE" type="PATH_FEEDRATE" name="PathFeedrate" units="MILLIMETER/SECOND"/>
       </DataItems>
       <Components>
         <Controller id="cont1" name="MachineController">
@@ -770,7 +789,23 @@ mod tests {
         let devices = parse_devices(DEVICES_XML).expect("devices xml should parse");
         assert_eq!(devices.devices.devices.len(), 1);
         assert_eq!(devices.devices.devices[0].name, "SMINIMILL");
-        assert_eq!(devices.devices.devices[0].data_item_count(), 2);
+        assert_eq!(devices.devices.devices[0].data_item_count(), 4);
+        let device_items = devices.devices.devices[0]
+            .data_items
+            .as_ref()
+            .expect("device data items should exist");
+        let axis_feed = device_items
+            .items
+            .iter()
+            .find(|item| item.id.0 == "axisfeed")
+            .expect("axisfeed item should exist");
+        assert_eq!(axis_feed.units, Some(Unit::MillimeterPerMinute));
+        let path_feed = device_items
+            .items
+            .iter()
+            .find(|item| item.id.0 == "pathfeed")
+            .expect("pathfeed item should exist");
+        assert_eq!(path_feed.units, Some(Unit::MillimeterPerSecond));
     }
 
     #[test]

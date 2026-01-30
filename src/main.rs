@@ -47,6 +47,8 @@ struct MtConnectArgs {
     list_devices: bool,
     #[arg(long, conflicts_with = "list_devices")]
     json: bool,
+    #[arg(long, conflicts_with = "list_devices", conflicts_with = "json")]
+    xml: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Display, FromStr)]
@@ -121,7 +123,7 @@ fn run_mtconnect(args: MtConnectArgs) -> Result<(), Box<dyn Error>> {
         println!("Wrote {} bytes to {}", body.len(), out.display());
     }
 
-    if args.json {
+    if !args.xml {
         let xml = String::from_utf8(body)?;
         let parsed = mtconnect::parse_any(&xml).map_err(|err| format!("MTConnect parse error: {err}"))?;
         let json = serde_json::to_string_pretty(&parsed)?;
