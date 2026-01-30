@@ -651,7 +651,7 @@ pub enum ConditionType {
     System,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct DataItemId(pub String);
 
@@ -665,10 +665,21 @@ impl std::str::FromStr for DataItemId {
     type Err = String;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        if value.trim().is_empty() {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
             return Err("data item id cannot be empty".to_string());
         }
-        Ok(Self(value.to_string()))
+        Ok(Self(trimmed.to_string()))
+    }
+}
+
+impl<'de> Deserialize<'de> for DataItemId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        raw.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -687,18 +698,40 @@ impl<'de> Deserialize<'de> for Sequence {
         D: Deserializer<'de>,
     {
         let raw = String::deserialize(deserializer)?;
-        let value = raw.parse::<u64>().map_err(serde::de::Error::custom)?;
+        let value = raw.trim().parse::<u64>().map_err(serde::de::Error::custom)?;
         Ok(Self(value))
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct Timestamp(pub String);
 
 impl std::fmt::Display for Timestamp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.0)
+    }
+}
+
+impl std::str::FromStr for Timestamp {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let trimmed = value.trim();
+        if trimmed.is_empty() {
+            return Err("timestamp cannot be empty".to_string());
+        }
+        Ok(Self(trimmed.to_string()))
+    }
+}
+
+impl<'de> Deserialize<'de> for Timestamp {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        raw.parse().map_err(serde::de::Error::custom)
     }
 }
 
@@ -740,6 +773,8 @@ pub fn parse_any(xml: &str) -> Result<ParsedDocument, String> {
 
 #[cfg(test)]
 mod tests {
+    use serde::Deserialize;
+
     use super::*;
 
     const DEVICES_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -823,5 +858,29 @@ mod tests {
         }
         let condition = component.condition.as_ref().expect("condition should exist");
         assert!(matches!(condition.items[0], ConditionValue::Fault(_)));
+    }
+
+    #[test]
+    fn rejects_empty_data_item_id() {
+        #[derive(Deserialize)]
+        struct Item {
+            #[serde(rename = "@id")]
+            id: DataItemId,
+        }
+
+        let result: Result<Item, _> = quick_xml::de::from_str(r#"<Item id=""/>"#);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn rejects_empty_timestamp() {
+        #[derive(Deserialize)]
+        struct Header {
+            #[serde(rename = "@creationTime")]
+            creation_time: Timestamp,
+        }
+
+        let result: Result<Header, _> = quick_xml::de::from_str(r#"<Header creationTime=""/>"#);
+        assert!(result.is_err());
     }
 }
