@@ -1,0 +1,11 @@
+API operations found with tag "machines"
+OPERATION ID                             URL PATH
+machine_devices_get                      /v1/machines/{ip}/devices
+machine_status_get                       /v1/machines/{ip}/status
+machines_list                            /v1/machines
+
+API operations found with tag "meta"
+OPERATION ID                             URL PATH
+get_schema                               /
+ping                                     /ping
+

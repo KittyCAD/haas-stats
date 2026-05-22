@@ -1,0 +1,557 @@
+{
+  "components": {
+    "responses": {
+      "Error": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Error"
+      }
+    },
+    "schemas": {
+      "AlarmStatus": {
+        "properties": {
+          "alarm_number": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alarm_number",
+          "text",
+          "timestamp"
+        ],
+        "type": "object"
+      },
+      "CachedMachine": {
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/MachineDevice"
+            },
+            "type": "array"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "instance_id": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ip": {
+            "format": "ipv4",
+            "type": "string"
+          },
+          "port": {
+            "format": "uint16",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "devices",
+          "endpoint",
+          "instance_id",
+          "ip",
+          "port",
+          "sender",
+          "version"
+        ],
+        "type": "object"
+      },
+      "DeviceStatus": {
+        "properties": {
+          "alarms": {
+            "items": {
+              "$ref": "#/components/schemas/AlarmStatus"
+            },
+            "type": "array"
+          },
+          "cycle": {
+            "items": {
+              "$ref": "#/components/schemas/StatusField"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/StatusField"
+            },
+            "type": "array"
+          },
+          "production": {
+            "items": {
+              "$ref": "#/components/schemas/StatusField"
+            },
+            "type": "array"
+          },
+          "spindle": {
+            "items": {
+              "$ref": "#/components/schemas/StatusField"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "items": {
+              "$ref": "#/components/schemas/StatusField"
+            },
+            "type": "array"
+          },
+          "uuid": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "alarms",
+          "cycle",
+          "name",
+          "overrides",
+          "production",
+          "spindle",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "Error": {
+        "description": "Error information from a response.",
+        "properties": {
+          "error_code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "request_id"
+        ],
+        "type": "object"
+      },
+      "MachineDevice": {
+        "properties": {
+          "model": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "serial_number": {
+            "nullable": true,
+            "type": "string"
+          },
+          "software_version": {
+            "nullable": true,
+            "type": "string"
+          },
+          "uuid": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "MachineDevicesResponse": {
+        "properties": {
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/MachineDevice"
+            },
+            "type": "array"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "ip": {
+            "format": "ipv4",
+            "type": "string"
+          },
+          "port": {
+            "format": "uint16",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "devices",
+          "endpoint",
+          "ip",
+          "port"
+        ],
+        "type": "object"
+      },
+      "MachineStatusResponse": {
+        "properties": {
+          "device": {
+            "nullable": true,
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "ip": {
+            "format": "ipv4",
+            "type": "string"
+          },
+          "port": {
+            "format": "uint16",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusReport"
+          }
+        },
+        "required": [
+          "endpoint",
+          "ip",
+          "port",
+          "status"
+        ],
+        "type": "object"
+      },
+      "MachinesResponse": {
+        "properties": {
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/CachedMachine"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "machines"
+        ],
+        "type": "object"
+      },
+      "Pong": {
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "Sequence": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "StatusField": {
+        "properties": {
+          "data_item_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data_item_id",
+          "label",
+          "sequence",
+          "timestamp",
+          "value"
+        ],
+        "type": "object"
+      },
+      "StatusReport": {
+        "properties": {
+          "buffer_size": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "creation_time": {
+            "type": "string"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceStatus"
+            },
+            "type": "array"
+          },
+          "first_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "instance_id": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "next_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "buffer_size",
+          "creation_time",
+          "devices",
+          "first_sequence",
+          "instance_id",
+          "last_sequence",
+          "next_sequence",
+          "sender",
+          "version"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "contact": {
+      "email": "api@zoo.dev",
+      "url": "https://zoo.dev"
+    },
+    "description": "Local Haas MTConnect status service.",
+    "title": "Haas Stats API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.0.3",
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "get_schema",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/ping": {
+      "get": {
+        "operationId": "ping",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pong"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "meta"
+        ]
+      }
+    },
+    "/v1/machines": {
+      "get": {
+        "operationId": "machines_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachinesResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/v1/machines/{ip}/devices": {
+      "get": {
+        "operationId": "machine_devices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "format": "ipv4",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "schema": {
+              "nullable": true,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "port",
+            "schema": {
+              "format": "uint16",
+              "minimum": 0,
+              "nullable": true,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineDevicesResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/v1/machines/{ip}/status": {
+      "get": {
+        "operationId": "machine_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "format": "ipv4",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "schema": {
+              "nullable": true,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "port",
+            "schema": {
+              "format": "uint16",
+              "minimum": 0,
+              "nullable": true,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineStatusResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "machines"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "machines"
+    },
+    {
+      "name": "meta"
+    }
+  ]
+}

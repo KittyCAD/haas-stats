@@ -1,18 +1,19 @@
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::mtconnect;
 
-#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
-pub(crate) struct MachineDevice {
-    pub(crate) name: String,
-    pub(crate) uuid: Option<String>,
-    pub(crate) model: Option<String>,
-    pub(crate) serial_number: Option<String>,
-    pub(crate) software_version: Option<String>,
+#[derive(Debug, Serialize, Deserialize, Clone, JsonSchema, PartialEq, Eq)]
+pub struct MachineDevice {
+    pub name: String,
+    pub uuid: Option<String>,
+    pub model: Option<String>,
+    pub serial_number: Option<String>,
+    pub software_version: Option<String>,
 }
 
 impl MachineDevice {
-    pub(crate) fn display_line(&self) -> String {
+    pub fn display_line(&self) -> String {
         let mut line = self.name.clone();
         if let Some(model) = &self.model {
             line.push_str(&format!(" model={model}"));

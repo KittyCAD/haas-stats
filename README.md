@@ -49,6 +49,34 @@ Use `--ip` for a single machine. After `scan`, omit `--ip` to run commands again
 machines. XML output still needs exactly one target, so pass `--ip` when multiple machines are
 cached.
 
+## Server
+
+Run the local Dropshot server:
+
+```bash
+haas-stats serve --bind-address 127.0.0.1:8080
+```
+
+Useful endpoints:
+
+```bash
+curl http://127.0.0.1:8080/ping
+curl http://127.0.0.1:8080/v1/machines
+curl "http://127.0.0.1:8080/v1/machines/192.168.1.55/devices"
+curl "http://127.0.0.1:8080/v1/machines/192.168.1.55/status?device=VF-3SSYT"
+```
+
+Generate the OpenAPI schema:
+
+```bash
+haas-stats openapi --out openapi/api.json
+haas-stats serve --spec-file openapi/api.json
+```
+
+The server reads `HAAS_STATS_BIND_ADDRESS`, `HAAS_PORT`, `HAAS_DEVICE`, `HAAS_TIMEOUT_MS`,
+`HAAS_RETRIES`, and `HAAS_RETRY_DELAY_MS`. You can also pass `serve --config config.toml` with
+`[server]` and `[haas]` sections.
+
 ## References
 
 - Haas NGC Machine Data Collection and MTConnect setup:

@@ -7,6 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
     output::OutputFormat,
 };
 
-pub(crate) async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFormat) -> Result<()> {
+pub async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFormat) -> Result<()> {
     if output_format == OutputFormat::Xml {
         bail!("--xml is not supported for scan");
     }
@@ -39,7 +40,7 @@ pub(crate) async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: Ou
 
     let report = ScanReport {
         network: target.label,
-        port: args.port,
+        port: args.haas_port(),
         scanned: target.hosts.len(),
         found,
         cache_path: cache_path().ok().map(|path| path.display().to_string()),
@@ -232,9 +233,9 @@ struct ScanMachine {
     devices: Vec<MachineDevice>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Default)]
-pub(crate) struct MachineCache {
-    pub(crate) machines: Vec<CachedMachine>,
+#[derive(Debug, Serialize, Deserialize, Default, JsonSchema)]
+pub struct MachineCache {
+    pub machines: Vec<CachedMachine>,
 }
 
 impl MachineCache {
@@ -254,15 +255,15 @@ impl MachineCache {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub(crate) struct CachedMachine {
-    pub(crate) ip: Ipv4Addr,
-    pub(crate) port: u16,
+#[derive(Debug, Serialize, Deserialize, Clone, JsonSchema)]
+pub struct CachedMachine {
+    pub ip: Ipv4Addr,
+    pub port: u16,
     endpoint: String,
     sender: String,
     version: String,
     instance_id: u64,
-    pub(crate) devices: Vec<MachineDevice>,
+    pub devices: Vec<MachineDevice>,
 }
 
 impl CachedMachine {
@@ -278,7 +279,7 @@ impl CachedMachine {
         }
     }
 
-    pub(crate) fn endpoint(&self) -> String {
+    pub fn endpoint(&self) -> String {
         if self.endpoint.is_empty() {
             format!("http://{}:{}", self.ip, self.port)
         } else {
@@ -287,7 +288,7 @@ impl CachedMachine {
     }
 }
 
-pub(crate) fn load_machine_cache() -> Result<MachineCache> {
+pub fn load_machine_cache() -> Result<MachineCache> {
     let path = cache_path()?;
     if !path.exists() {
         return Ok(MachineCache::default());

@@ -1,5 +1,5 @@
 use std::{
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     num::{NonZeroU64, NonZeroUsize},
     path::PathBuf,
 };
@@ -8,14 +8,15 @@ use clap::{Args, Parser, Subcommand};
 
 pub const DEFAULT_RETRIES: u32 = 3;
 pub const DEFAULT_RETRY_DELAY_MS: u64 = 250;
+pub const DEFAULT_HAAS_PORT: u16 = 8082;
 
 #[derive(Parser, Debug)]
 #[command(name = "haas-stats", version, about = "Haas MTConnect utility")]
 pub struct Cli {
     #[arg(long, global = true, env = "HAAS_IP")]
     pub ip: Option<IpAddr>,
-    #[arg(long, global = true, env = "HAAS_PORT", default_value_t = 8082)]
-    pub port: u16,
+    #[arg(long, global = true, env = "HAAS_PORT")]
+    pub port: Option<u16>,
     #[arg(long, global = true, env = "HAAS_DEVICE")]
     pub device: Option<String>,
     #[arg(long, global = true)]
@@ -49,6 +50,8 @@ pub struct Cli {
 pub enum Command {
     ListDevices,
     Scan(ScanArgs),
+    Serve(ServerArgs),
+    Openapi,
     Doctor,
     Status,
     Probe,
@@ -88,6 +91,16 @@ pub struct ScanArgs {
     pub max_hosts: NonZeroUsize,
 }
 
+#[derive(Args, Debug, Clone, PartialEq, Eq)]
+pub struct ServerArgs {
+    #[arg(short, long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
+    #[arg(long, env = "HAAS_STATS_BIND_ADDRESS")]
+    pub bind_address: Option<SocketAddr>,
+    #[arg(long, value_hint = clap::ValueHint::FilePath)]
+    pub spec_file: Option<PathBuf>,
+}
+
 impl Command {
     pub fn default_command() -> Self {
         Self::Current(StreamQueryArgs::default())
@@ -97,6 +110,8 @@ impl Command {
         match self {
             Command::ListDevices => None,
             Command::Scan(_) => None,
+            Command::Serve(_) => None,
+            Command::Openapi => None,
             Command::Doctor => None,
             Command::Status => Some("current"),
             Command::Probe => Some("probe"),
@@ -111,6 +126,12 @@ impl Command {
 
     pub fn is_sample(&self) -> bool {
         matches!(self, Command::Sample(_))
+    }
+}
+
+impl Cli {
+    pub fn haas_port(&self) -> u16 {
+        self.port.unwrap_or(DEFAULT_HAAS_PORT)
     }
 }
 
@@ -164,5 +185,39 @@ mod tests {
         .expect_err("mutually exclusive query flags should fail");
 
         assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    #[test]
+    fn parses_serve_options() {
+        let cli = Cli::try_parse_from([
+            "haas-stats",
+            "serve",
+            "--bind-address",
+            "127.0.0.1:9000",
+            "--spec-file",
+            "openapi/api.json",
+        ])
+        .expect("serve command should parse");
+
+        let Some(Command::Serve(args)) = cli.command else {
+            panic!("expected serve command");
+        };
+        assert_eq!(
+            args.bind_address.map(|addr| addr.to_string()).as_deref(),
+            Some("127.0.0.1:9000")
+        );
+        assert_eq!(
+            args.spec_file.as_deref(),
+            Some(std::path::Path::new("openapi/api.json"))
+        );
+    }
+
+    #[test]
+    fn parses_openapi_command() {
+        let cli = Cli::try_parse_from(["haas-stats", "--out", "openapi/api.json", "openapi"])
+            .expect("openapi command should parse");
+
+        assert_eq!(cli.out.as_deref(), Some(std::path::Path::new("openapi/api.json")));
+        assert!(matches!(cli.command, Some(Command::Openapi)));
     }
 }

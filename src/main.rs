@@ -1,25 +1,19 @@
-mod cli;
-mod client;
-mod haas;
-mod machine;
-mod mtconnect;
-mod output;
-mod scan;
-
 use std::{fmt::Write as FmtWrite, io::Write, net::IpAddr, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use serde::Serialize;
-
-use crate::{
-    cli::{Cli, Command, SampleArgs, StreamQueryArgs},
+use haas_stats::{
+    cli::{Cli, Command, SampleArgs, ServerArgs, StreamQueryArgs},
     client::ClientSettings,
+    config::ServiceConfig,
     haas::{HaasClient, QueryParam},
     machine::MachineDevice,
+    mtconnect, output,
     output::OutputFormat,
     scan::{CachedMachine, MachineCache, load_machine_cache, run_scan},
+    server,
 };
+use serde::Serialize;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -41,6 +35,14 @@ async fn run_command(args: Cli) -> Result<()> {
         _ => OutputFormat::from_cli(&args),
     };
 
+    if let Command::Openapi = &command {
+        return run_openapi(&args).await;
+    }
+
+    if let Command::Serve(server_args) = &command {
+        return run_server(&args, server_args).await;
+    }
+
     if let Command::Scan(scan_args) = &command {
         return run_scan(&args, scan_args, output_format).await;
     }
@@ -53,6 +55,8 @@ async fn run_command(args: Cli) -> Result<()> {
     match &command {
         Command::ListDevices => run_list_devices(&args, &haas, output_format).await,
         Command::Scan(_) => bail!("scan command reached single-machine dispatch unexpectedly"),
+        Command::Serve(_) => bail!("serve command reached single-machine dispatch unexpectedly"),
+        Command::Openapi => bail!("openapi command reached single-machine dispatch unexpectedly"),
         Command::Doctor => run_doctor(&args, &haas, output_format).await,
         Command::Status => run_status(&args, &haas, output_format).await,
         Command::Probe | Command::Current(_) | Command::Sample(_) => {
@@ -75,7 +79,23 @@ async fn run_cached_command(args: &Cli, command: &Command, output_format: Output
             run_cached_mtconnect_request(args, &cache, command, output_format).await
         }
         Command::Scan(_) => bail!("scan command reached cached dispatch unexpectedly"),
+        Command::Serve(_) => bail!("serve command reached cached dispatch unexpectedly"),
+        Command::Openapi => bail!("openapi command reached cached dispatch unexpectedly"),
     }
+}
+
+async fn run_openapi(args: &Cli) -> Result<()> {
+    let mut api = server::create_api_description()?;
+    let schema = server::get_openapi(&mut api)?;
+    let output = serde_json::to_string_pretty(&schema).context("failed to serialize OpenAPI schema")?;
+    output::write(&output, args.out.as_deref())
+}
+
+async fn run_server(cli: &Cli, args: &ServerArgs) -> Result<()> {
+    let config = ServiceConfig::load(args.config.as_deref())?
+        .with_bind_address(args.bind_address)
+        .with_cli_overrides(cli);
+    server::server(config, args.spec_file.as_deref()).await
 }
 
 fn run_cached_list_devices(args: &Cli, cache: &MachineCache, output_format: OutputFormat) -> Result<()> {
@@ -679,13 +699,13 @@ struct DoctorCheck {
 async fn doctor_report(args: &Cli, haas: &HaasClient) -> DoctorReport {
     let mut report = DoctorReport {
         endpoint: haas.endpoint(),
-        mtconnect_port: args.port,
+        mtconnect_port: args.haas_port(),
         selected_device: args.device.clone(),
         devices: Vec::new(),
         checks: Vec::new(),
         warnings: Vec::new(),
     };
-    if args.port != 8082 {
+    if args.haas_port() != 8082 {
         report.warnings.push(
             "Haas documents MTConnect on fixed port 8082; Setting 143 is for the separate MDC Q/E command port"
                 .to_string(),

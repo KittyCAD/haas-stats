@@ -3,6 +3,7 @@
 use std::{collections::HashMap, fmt::Write};
 
 use parse_display::{Display, FromStr};
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
@@ -691,7 +692,7 @@ pub enum ConditionType {
     System,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct DataItemId(pub String);
 
@@ -723,7 +724,7 @@ impl<'de> Deserialize<'de> for DataItemId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, JsonSchema, PartialEq, Eq, Serialize)]
 pub struct Sequence(pub u64);
 
 impl std::fmt::Display for Sequence {
@@ -743,7 +744,7 @@ impl<'de> Deserialize<'de> for Sequence {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct Timestamp(pub String);
 
@@ -924,7 +925,7 @@ impl MtConnectErrorDocument {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct StatusReport {
     pub creation_time: Timestamp,
     pub sender: String,
@@ -976,7 +977,7 @@ impl StatusReport {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct DeviceStatus {
     pub name: String,
     pub uuid: Option<String>,
@@ -988,7 +989,7 @@ pub struct DeviceStatus {
     pub alarms: Vec<AlarmStatus>,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, JsonSchema, Serialize, Clone)]
 pub struct StatusField {
     pub label: String,
     pub data_item_id: String,
@@ -997,7 +998,7 @@ pub struct StatusField {
     pub sequence: Sequence,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, JsonSchema, Serialize)]
 pub struct AlarmStatus {
     pub alarm_number: u32,
     pub timestamp: Timestamp,
