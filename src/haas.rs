@@ -1,9 +1,10 @@
-use std::{error::Error, fmt, net::IpAddr, time::Duration};
+use std::{fmt, net::IpAddr, time::Duration};
 
 use reqwest::{
     Client,
     header::{ACCEPT, CONNECTION, HOST, USER_AGENT},
 };
+use thiserror::Error;
 
 use crate::mtconnect;
 
@@ -44,7 +45,7 @@ impl RetryPolicy {
 }
 
 impl HaasClient {
-    pub fn new(config: HaasClientConfig) -> Result<Self, reqwest::Error> {
+    pub fn new(config: HaasClientConfig) -> Result<Self> {
         // Haas NGC's embedded HTTP server is picky; keep reqwest's wire shape close to curl.
         let http = Client::builder()
             .connect_timeout(config.timeout)
@@ -53,7 +54,8 @@ impl HaasClient {
             .http1_title_case_headers()
             .pool_max_idle_per_host(0)
             .no_proxy()
-            .build()?;
+            .build()
+            .map_err(HaasError::BuildClient)?;
 
         Ok(Self {
             ip: config.ip,
@@ -63,7 +65,7 @@ impl HaasClient {
         })
     }
 
-    pub async fn get(&self, path: &str) -> Result<Vec<u8>, RequestError> {
+    pub async fn get(&self, path: &str) -> Result<Vec<u8>> {
         let url = format_http_url(self.ip, self.port, path);
         let host = host_header(self.ip, self.port);
         let attempts = self.retry.attempts();
@@ -76,19 +78,19 @@ impl HaasClient {
                     tokio::time::sleep(self.retry.delay_for(attempt)).await;
                     attempt = attempt.saturating_add(1);
                 }
-                Err(err) => return Err(RequestError::new(url, attempt, err)),
+                Err(err) => return Err(RequestError::new(url, attempt, err).into()),
             }
         }
     }
 
-    pub async fn discover_devices(&self) -> Result<Vec<String>, Box<dyn Error>> {
+    pub async fn discover_devices(&self) -> Result<Vec<String>> {
         let body = self.get("/").await?;
         let body = String::from_utf8(body)?;
         let devices = mtconnect::parse_devices(&body)?;
         Ok(devices.device_names())
     }
 
-    pub async fn fetch_units(&self, device_name: &str) -> Result<mtconnect::UnitsMap, Box<dyn Error>> {
+    pub async fn fetch_units(&self, device_name: &str) -> Result<mtconnect::UnitsMap> {
         let path = format!("/{device_name}/probe");
         let body = self.get(&path).await?;
         let xml = String::from_utf8(body)?;
@@ -101,44 +103,51 @@ impl HaasClient {
     }
 }
 
-#[derive(Debug)]
+pub type Result<T> = std::result::Result<T, HaasError>;
+
+#[derive(Debug, Error)]
+pub enum HaasError {
+    #[error("failed to build HTTP client")]
+    BuildClient(#[source] reqwest::Error),
+    #[error(transparent)]
+    Request(#[from] RequestError),
+    #[error("MTConnect response was not valid UTF-8")]
+    Utf8(#[from] std::string::FromUtf8Error),
+    #[error("failed to parse MTConnect devices")]
+    ParseDevices(#[from] quick_xml::DeError),
+}
+
+#[derive(Debug, Error)]
+#[error("GET {url} failed{attempts}: {source}")]
 pub struct RequestError {
     url: String,
-    attempts: u32,
+    attempts: RequestAttempts,
     source: reqwest::Error,
 }
 
 impl RequestError {
     fn new(url: String, attempts: u32, source: reqwest::Error) -> Self {
-        Self { url, attempts, source }
+        Self {
+            url,
+            attempts: RequestAttempts(attempts),
+            source,
+        }
     }
 }
 
-impl fmt::Display for RequestError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let attempt_context = if self.attempts == 1 {
-            String::new()
-        } else {
-            format!(" after {} attempts", self.attempts)
-        };
+#[derive(Debug, Clone, Copy)]
+struct RequestAttempts(u32);
 
-        write!(f, "GET {} failed{attempt_context}: {}", self.url, self.source)?;
-        let mut source = self.source.source();
-        while let Some(err) = source {
-            write!(f, ": {err}")?;
-            source = err.source();
+impl fmt::Display for RequestAttempts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0 > 1 {
+            write!(f, " after {} attempts", self.0)?;
         }
         Ok(())
     }
 }
 
-impl Error for RequestError {
-    fn source(&self) -> Option<&(dyn Error + 'static)> {
-        Some(&self.source)
-    }
-}
-
-async fn http_get_once(client: &Client, url: &str, host: &str) -> Result<Vec<u8>, reqwest::Error> {
+async fn http_get_once(client: &Client, url: &str, host: &str) -> std::result::Result<Vec<u8>, reqwest::Error> {
     let response = client
         .get(url)
         .header(HOST, host)

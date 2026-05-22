@@ -1,4 +1,6 @@
-use std::{error::Error, fs, path::PathBuf};
+use std::{fs, path::Path};
+
+use anyhow::{Context, Result};
 
 use crate::{cli::Cli, mtconnect};
 
@@ -21,29 +23,28 @@ impl OutputFormat {
     }
 }
 
-pub fn render(
-    body: Vec<u8>,
-    output_format: OutputFormat,
-    units: Option<&mtconnect::UnitsMap>,
-) -> Result<String, Box<dyn Error>> {
+pub fn render(body: Vec<u8>, output_format: OutputFormat, units: Option<&mtconnect::UnitsMap>) -> Result<String> {
     match output_format {
-        OutputFormat::Xml => Ok(String::from_utf8(body)?),
+        OutputFormat::Xml => String::from_utf8(body).context("MTConnect response was not valid UTF-8"),
         OutputFormat::Json => {
-            let xml = String::from_utf8(body)?;
-            let parsed = mtconnect::parse_any(&xml).map_err(|err| format!("MTConnect parse error: {err}"))?;
-            Ok(serde_json::to_string_pretty(&parsed)?)
+            let parsed = parse_mtconnect(body)?;
+            serde_json::to_string_pretty(&parsed).context("failed to serialize MTConnect response as JSON")
         }
         OutputFormat::Human => {
-            let xml = String::from_utf8(body)?;
-            let parsed = mtconnect::parse_any(&xml).map_err(|err| format!("MTConnect parse error: {err}"))?;
+            let parsed = parse_mtconnect(body)?;
             Ok(parsed.human(units))
         }
     }
 }
 
-pub fn write(output: &str, out: Option<&PathBuf>) -> Result<(), Box<dyn Error>> {
+fn parse_mtconnect(body: Vec<u8>) -> Result<mtconnect::ParsedDocument> {
+    let xml = String::from_utf8(body).context("MTConnect response was not valid UTF-8")?;
+    mtconnect::parse_any(&xml).context("failed to parse MTConnect response")
+}
+
+pub fn write(output: &str, out: Option<&Path>) -> Result<()> {
     if let Some(out) = out {
-        fs::write(out, output)?;
+        fs::write(out, output).with_context(|| format!("failed to write output to {}", out.display()))?;
         println!("Wrote {} bytes to {}", output.len(), out.display());
     } else {
         println!("{output}");

@@ -4,6 +4,7 @@ use std::{collections::HashMap, fmt::Write};
 
 use parse_display::{Display, FromStr};
 use serde::{Deserialize, Deserializer, Serialize};
+use thiserror::Error;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename = "MTConnectDevices")]
@@ -664,12 +665,12 @@ impl std::fmt::Display for DataItemId {
 }
 
 impl std::str::FromStr for DataItemId {
-    type Err = String;
+    type Err = MtConnectValidationError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let trimmed = value.trim();
         if trimmed.is_empty() {
-            return Err("data item id cannot be empty".to_string());
+            return Err(MtConnectValidationError::EmptyDataItemId);
         }
         Ok(Self(trimmed.to_string()))
     }
@@ -716,12 +717,12 @@ impl std::fmt::Display for Timestamp {
 }
 
 impl std::str::FromStr for Timestamp {
-    type Err = String;
+    type Err = MtConnectValidationError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let trimmed = value.trim();
         if trimmed.is_empty() {
-            return Err("timestamp cannot be empty".to_string());
+            return Err(MtConnectValidationError::EmptyTimestamp);
         }
         Ok(Self(trimmed.to_string()))
     }
@@ -804,16 +805,32 @@ pub fn parse_streams(xml: &str) -> Result<MtConnectStreams, quick_xml::DeError> 
     quick_xml::de::from_str(xml)
 }
 
-pub fn parse_any(xml: &str) -> Result<ParsedDocument, String> {
+pub fn parse_any(xml: &str) -> Result<ParsedDocument, ParseAnyError> {
     match parse_streams(xml) {
         Ok(streams) => Ok(ParsedDocument::Streams(streams)),
         Err(streams_err) => match parse_devices(xml) {
             Ok(devices) => Ok(ParsedDocument::Devices(devices)),
-            Err(devices_err) => Err(format!(
-                "Failed to parse MTConnect streams: {streams_err}; devices parse error: {devices_err}"
-            )),
+            Err(devices_err) => Err(ParseAnyError {
+                streams: streams_err,
+                devices: devices_err,
+            }),
         },
     }
+}
+
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
+pub enum MtConnectValidationError {
+    #[error("data item id cannot be empty")]
+    EmptyDataItemId,
+    #[error("timestamp cannot be empty")]
+    EmptyTimestamp,
+}
+
+#[derive(Debug, Error)]
+#[error("failed to parse as MTConnect streams ({streams}) or MTConnect devices ({devices})")]
+pub struct ParseAnyError {
+    streams: quick_xml::DeError,
+    devices: quick_xml::DeError,
 }
 
 fn render_devices_human(devices: &MtConnectDevices) -> String {
