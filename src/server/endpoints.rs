@@ -108,20 +108,46 @@ pub async fn machine_devices_get(
     let context = rqctx.context();
     let path = path.into_inner();
     let query = query.into_inner();
+    let port = query.port.unwrap_or(context.config.haas.port);
+
+    match fetch_machine_devices(context, path.ip, port).await {
+        Ok(response) => Ok(HttpResponseOk(response)),
+        Err(error) => {
+            if let Some(cached) = cached_machine_devices(context, path.ip, port).await {
+                return Ok(HttpResponseOk(cached));
+            }
+            Err(HttpError::from(error))
+        }
+    }
+}
+
+async fn fetch_machine_devices(
+    context: &Context,
+    ip: Ipv4Addr,
+    port: u16,
+) -> Result<MachineDevicesResponse, HaasStatsError> {
     let haas = context
-        .haas_client(path.ip.into(), query.port)
+        .haas_client(ip.into(), Some(port))
         .map_err(|error| HaasStatsError::MachineUnavailable(error.to_string()))?;
     let body = haas.get("/").await.map_err(HaasStatsError::from)?;
     let xml = String::from_utf8(body).map_err(HaasStatsError::from)?;
     let devices = mtconnect::parse_devices(&xml).map_err(HaasStatsError::from)?;
-    let port = query.port.unwrap_or(context.config.haas.port);
 
-    Ok(HttpResponseOk(MachineDevicesResponse {
-        ip: path.ip,
+    Ok(MachineDevicesResponse {
+        ip,
         port,
         endpoint: haas.endpoint(),
         devices: devices.devices.devices.into_iter().map(MachineDevice::from).collect(),
-    }))
+    })
+}
+
+async fn cached_machine_devices(context: &Context, ip: Ipv4Addr, port: u16) -> Option<MachineDevicesResponse> {
+    context
+        .machines
+        .snapshot()
+        .await
+        .find(ip, port)
+        .map(MachineDevicesResponse::from)
 }
 
 #[endpoint {

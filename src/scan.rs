@@ -361,6 +361,12 @@ impl MachineCache {
         self.machines.sort_by_key(|machine| (machine.ip, machine.port));
     }
 
+    pub fn find(&self, ip: Ipv4Addr, port: u16) -> Option<&CachedMachine> {
+        self.machines
+            .iter()
+            .find(|machine| machine.ip == ip && machine.port == port)
+    }
+
     pub fn path() -> Result<PathBuf> {
         if let Some(path) = std::env::var_os("HAAS_STATS_CACHE") {
             return Ok(PathBuf::from(path));
@@ -630,5 +636,22 @@ mod tests {
 
         assert_eq!(decoded.machines[0].ip, ipv4("192.168.1.55"));
         assert_eq!(decoded.machines[0].devices[0].name, "VF-3SSYT");
+    }
+
+    #[test]
+    fn machine_cache_find_matches_ip_and_port() {
+        let cache = MachineCache {
+            machines: vec![
+                machine("192.168.1.55", 8082, "VF-3SSYT"),
+                machine("192.168.1.55", 5000, "VF-3SSYT-ALT"),
+            ],
+        };
+
+        let machine = cache
+            .find(ipv4("192.168.1.55"), 5000)
+            .expect("cache should find exact ip and port");
+
+        assert_eq!(machine.devices[0].name, "VF-3SSYT-ALT");
+        assert!(cache.find(ipv4("192.168.1.55"), 80).is_none());
     }
 }

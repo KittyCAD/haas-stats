@@ -36,6 +36,17 @@ pub struct MachineDevicesResponse {
     pub devices: Vec<MachineDevice>,
 }
 
+impl From<&CachedMachine> for MachineDevicesResponse {
+    fn from(machine: &CachedMachine) -> Self {
+        Self {
+            ip: machine.ip,
+            port: machine.port,
+            endpoint: machine.endpoint(),
+            devices: machine.devices.clone(),
+        }
+    }
+}
+
 #[derive(Debug, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineStatusResponse {

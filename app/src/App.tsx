@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react'
 import { Activity, AlertTriangle, Gauge, Network, Server } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { fetchMachineDevices, fetchMachines, fetchMachineStatus, triggerDiscoveryScan } from './api'
 import { Badge } from './components/Badge'
@@ -30,12 +30,15 @@ export default function App() {
   const [status, setStatus] = useState<MachineStatusResponse | null>(null)
   const [detailState, setDetailState] = useState<AsyncState>('idle')
   const [detailError, setDetailError] = useState<string | null>(null)
+  const detailRequestId = useRef(0)
 
   const selectedIp = route.page === 'machine' ? route.ip : null
   const selectedMachine = useMemo(
     () => machines.find((machine) => machine.ip === selectedIp) ?? null,
     [machines, selectedIp],
   )
+  const canLoadDetail =
+    !selectedIp || selectedMachine !== null || machinesState === 'ready' || machinesState === 'error'
   const tone = statusTone(status)
 
   const navigate = useCallback((event: MouseEvent<HTMLAnchorElement>, path: string) => {
@@ -81,6 +84,9 @@ export default function App() {
   }, [])
 
   const loadDetail = useCallback(async (ip: string | null, machine: CachedMachine | null) => {
+    const requestId = detailRequestId.current + 1
+    detailRequestId.current = requestId
+
     if (!ip) {
       setStatus(null)
       setDevices(null)
@@ -101,10 +107,16 @@ export default function App() {
         }
       : null
 
+    if (cachedDevices) {
+      setDevices(cachedDevices)
+    }
+
     const [liveDevices, liveStatus] = await Promise.allSettled([
-      fetchMachineDevices(ip, machine?.port),
+      cachedDevices ? Promise.resolve(cachedDevices) : fetchMachineDevices(ip, machine?.port),
       fetchMachineStatus(ip, machine?.devices[0]?.name, machine?.port),
     ])
+    if (detailRequestId.current !== requestId) return
+
     const errors: string[] = []
 
     if (liveDevices.status === 'fulfilled') {
@@ -118,7 +130,11 @@ export default function App() {
       setStatus(liveStatus.value)
     } else {
       setStatus(null)
-      errors.push(`Live status unavailable: ${errorMessage(liveStatus.reason)}`)
+      errors.push(
+        cachedDevices
+          ? 'Live MTConnect status is unavailable. Showing cached machine identity.'
+          : `Live status unavailable: ${errorMessage(liveStatus.reason)}`,
+      )
     }
 
     if (errors.length > 0) {
@@ -149,19 +165,25 @@ export default function App() {
   }, [loadMachines])
 
   useEffect(() => {
-    let intervalId: number | undefined
-    const timeoutId = window.setTimeout(() => {
-      void loadDetail(selectedIp, selectedMachine)
-      if (selectedIp) {
-        intervalId = window.setInterval(() => void loadDetail(selectedIp, selectedMachine), DETAIL_REFRESH_MS)
+    if (!canLoadDetail) return undefined
+
+    let timeoutId: number | undefined
+    let cancelled = false
+
+    const poll = async () => {
+      await loadDetail(selectedIp, selectedMachine)
+      if (!cancelled && selectedIp) {
+        timeoutId = window.setTimeout(() => void poll(), DETAIL_REFRESH_MS)
       }
-    }, 0)
+    }
+
+    void poll()
 
     return () => {
-      window.clearTimeout(timeoutId)
-      if (intervalId) window.clearInterval(intervalId)
+      cancelled = true
+      if (timeoutId) window.clearTimeout(timeoutId)
     }
-  }, [loadDetail, selectedIp, selectedMachine])
+  }, [canLoadDetail, loadDetail, selectedIp, selectedMachine])
 
   const detailPath = selectedIp ? machinePath(selectedIp) : '/'
 
