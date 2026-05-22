@@ -201,9 +201,6 @@ export default function App() {
               Machine telemetry
             </p>
             <h1 className="mt-1 text-3xl font-semibold text-zinc-950 dark:text-zinc-50">Haas floor monitor</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-zinc-300">
-              Cached discovery, live MTConnect status, and alarms from the local network.
-            </p>
           </div>
         </header>
 
