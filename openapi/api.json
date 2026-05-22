@@ -134,6 +134,37 @@
         ],
         "type": "object"
       },
+      "DiscoveryScanResponse": {
+        "properties": {
+          "found": {
+            "items": {
+              "$ref": "#/components/schemas/CachedMachine"
+            },
+            "type": "array"
+          },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/CachedMachine"
+            },
+            "type": "array"
+          },
+          "network": {
+            "type": "string"
+          },
+          "scanned": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "found",
+          "machines",
+          "network",
+          "scanned"
+        ],
+        "type": "object"
+      },
       "Error": {
         "description": "Error information from a response.",
         "properties": {
@@ -412,6 +443,32 @@
         ]
       }
     },
+    "/v1/discovery/scan": {
+      "post": {
+        "operationId": "discovery_scan",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryScanResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "discovery"
+        ]
+      }
+    },
     "/v1/machines": {
       "get": {
         "operationId": "machines_list",
@@ -550,6 +607,9 @@
     }
   },
   "tags": [
+    {
+      "name": "discovery"
+    },
     {
       "name": "machines"
     },
