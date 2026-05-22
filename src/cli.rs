@@ -10,6 +10,8 @@ pub const DEFAULT_RETRIES: u32 = 3;
 pub const DEFAULT_RETRY_DELAY_MS: u64 = 250;
 pub const DEFAULT_HAAS_PORT: u16 = 8082;
 pub const DEFAULT_TIMEOUT_MS: u64 = 2_000;
+pub const DEFAULT_SCAN_TIMEOUT_MS: u64 = DEFAULT_TIMEOUT_MS;
+pub const DEFAULT_SCAN_RETRIES: u32 = DEFAULT_RETRIES;
 
 #[derive(Parser, Debug)]
 #[command(name = "haas-stats", version, about = "Haas MTConnect utility")]
@@ -88,9 +90,9 @@ pub struct SampleArgs {
 pub struct ScanArgs {
     #[arg(long)]
     pub network: Option<String>,
-    #[arg(long, default_value = "500")]
+    #[arg(long, default_value = "2000")]
     pub scan_timeout_ms: NonZeroU64,
-    #[arg(long, default_value_t = 0)]
+    #[arg(long, default_value_t = DEFAULT_SCAN_RETRIES)]
     pub scan_retries: u32,
     #[arg(long, default_value = "64")]
     pub concurrency: NonZeroUsize,
@@ -173,6 +175,17 @@ mod tests {
         assert_eq!(scan.scan_timeout_ms.get(), 250);
         assert_eq!(scan.concurrency.get(), 16);
         assert_eq!(scan.max_hosts.get(), 256);
+    }
+
+    #[test]
+    fn scan_defaults_match_interactive_client_patience() {
+        let cli = Cli::try_parse_from(["haas-stats", "scan"]).expect("scan command should parse");
+
+        let Some(Command::Scan(scan)) = cli.command else {
+            panic!("expected scan command");
+        };
+        assert_eq!(scan.scan_timeout_ms.get(), DEFAULT_SCAN_TIMEOUT_MS);
+        assert_eq!(scan.scan_retries, DEFAULT_SCAN_RETRIES);
     }
 
     #[test]

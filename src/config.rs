@@ -167,8 +167,8 @@ impl Default for DiscoveryConfig {
             enabled: true,
             network: DEFAULT_DISCOVERY_NETWORK.to_string(),
             refresh_interval_secs: 300,
-            scan_timeout_ms: 500,
-            scan_retries: 0,
+            scan_timeout_ms: cli::DEFAULT_SCAN_TIMEOUT_MS,
+            scan_retries: cli::DEFAULT_SCAN_RETRIES,
             concurrency: 64,
             max_hosts: 1024,
         }
@@ -197,6 +197,8 @@ mod tests {
         assert!(config.discovery.enabled);
         assert_eq!(config.discovery.network, "192.168.1.0/24");
         assert_eq!(config.discovery.refresh_interval_secs, 300);
+        assert_eq!(config.discovery.scan_timeout_ms, 2_000);
+        assert_eq!(config.discovery.scan_retries, 3);
     }
 
     #[test]

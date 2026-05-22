@@ -31,7 +31,9 @@ pub async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFor
 
     let target = ScanTarget::from_args(args, scan_args)?;
     let settings = ClientSettings::for_scan(args, scan_args);
-    let found = scan_target(settings, &target, scan_args.concurrency.get()).await?;
+    let results = scan_target(settings, &target, scan_args.concurrency.get()).await?;
+    results.ensure_single_target_found(&target)?;
+    let found = results.found;
     let mut cache = MachineCache::load().unwrap_or_default();
     cache.merge(found.iter().map(CachedMachine::from_scan_machine));
     if let Err(err) = cache.save() {
@@ -69,7 +71,7 @@ pub async fn discover_network(
     }
 
     let target = ScanTarget::from_label(network, max_hosts)?;
-    let found = scan_target(settings, &target, concurrency).await?;
+    let found = scan_target(settings, &target, concurrency).await?.found;
     Ok(DiscoveryReport {
         network: target.label,
         scanned: target.hosts.len(),
@@ -77,7 +79,7 @@ pub async fn discover_network(
     })
 }
 
-async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency: usize) -> Result<Vec<ScanMachine>> {
+async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency: usize) -> Result<ScanResults> {
     let mut queue = VecDeque::from(target.hosts.clone());
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..concurrency {
@@ -88,24 +90,44 @@ async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency:
     }
 
     let mut found = Vec::new();
+    let mut failed = Vec::new();
     while let Some(result) = tasks.join_next().await {
-        if let Ok(Some(machine)) = result {
-            found.push(machine);
+        match result {
+            Ok(outcome) => match outcome.result {
+                Ok(machine) => found.push(machine),
+                Err(error) => failed.push(ScanFailure {
+                    ip: outcome.ip,
+                    error: error.to_string(),
+                }),
+            },
+            Err(error) => {
+                return Err(error).context("scan task failed");
+            }
         }
         if let Some(ip) = queue.pop_front() {
             tasks.spawn(scan_host(settings, ip));
         }
     }
     found.sort_by_key(|machine| machine.ip);
-    Ok(found)
+    failed.sort_by_key(|failure| failure.ip);
+    Ok(ScanResults { found, failed })
 }
 
-async fn scan_host(settings: ClientSettings, ip: Ipv4Addr) -> Option<ScanMachine> {
-    let haas = settings.client(IpAddr::V4(ip)).ok()?;
-    let body = haas.get("/").await.ok()?;
-    let xml = String::from_utf8(body).ok()?;
-    let devices = mtconnect::parse_devices(&xml).ok()?;
-    Some(ScanMachine {
+async fn scan_host(settings: ClientSettings, ip: Ipv4Addr) -> ScanOutcome {
+    ScanOutcome {
+        ip,
+        result: scan_host_inner(settings, ip).await,
+    }
+}
+
+async fn scan_host_inner(settings: ClientSettings, ip: Ipv4Addr) -> Result<ScanMachine> {
+    let haas = settings.client(IpAddr::V4(ip))?;
+    let body = haas.get("/").await?;
+    let xml =
+        String::from_utf8(body).with_context(|| format!("MTConnect device list from {ip} was not valid UTF-8"))?;
+    let devices =
+        mtconnect::parse_devices(&xml).with_context(|| format!("failed to parse MTConnect device list from {ip}"))?;
+    Ok(ScanMachine {
         ip,
         port: settings.port(),
         endpoint: format!("http://{}:{}", ip, settings.port()),
@@ -114,6 +136,38 @@ async fn scan_host(settings: ClientSettings, ip: Ipv4Addr) -> Option<ScanMachine
         instance_id: devices.header.instance_id,
         devices: devices.devices.devices.into_iter().map(MachineDevice::from).collect(),
     })
+}
+
+#[derive(Debug)]
+struct ScanResults {
+    found: Vec<ScanMachine>,
+    failed: Vec<ScanFailure>,
+}
+
+impl ScanResults {
+    fn ensure_single_target_found(&self, target: &ScanTarget) -> Result<()> {
+        if !self.found.is_empty() || target.hosts.len() != 1 {
+            return Ok(());
+        }
+
+        let ip = target.hosts[0];
+        if let Some(failure) = self.failed.iter().find(|failure| failure.ip == ip) {
+            bail!("no Haas machine found at {ip}: {}", failure.error);
+        }
+        bail!("no Haas machine found at {ip}");
+    }
+}
+
+#[derive(Debug)]
+struct ScanFailure {
+    ip: Ipv4Addr,
+    error: String,
+}
+
+#[derive(Debug)]
+struct ScanOutcome {
+    ip: Ipv4Addr,
+    result: Result<ScanMachine>,
 }
 
 #[derive(Debug)]
@@ -407,6 +461,24 @@ mod tests {
         }
     }
 
+    fn scan_machine(ip: &str) -> ScanMachine {
+        ScanMachine {
+            ip: ipv4(ip),
+            port: 8082,
+            endpoint: format!("http://{ip}:8082"),
+            sender: "NGC".to_string(),
+            version: "1.2.0.1.2".to_string(),
+            instance_id: 1,
+            devices: vec![MachineDevice {
+                name: "VF-3SSYT".to_string(),
+                uuid: None,
+                model: Some("VF-3SSYT".to_string()),
+                serial_number: Some("1221371".to_string()),
+                software_version: None,
+            }],
+        }
+    }
+
     #[test]
     fn parses_single_ipv4_target() {
         assert_eq!(
@@ -444,6 +516,69 @@ mod tests {
         let err = parse_scan_hosts("192.168.1.12-10").expect_err("backward range should fail");
 
         assert!(err.to_string().contains("start must be <= end"));
+    }
+
+    #[test]
+    fn single_target_scan_reports_underlying_failure() {
+        let target = ScanTarget {
+            label: "192.168.1.55".to_string(),
+            hosts: vec![ipv4("192.168.1.55")],
+        };
+        let results = ScanResults {
+            found: Vec::new(),
+            failed: vec![ScanFailure {
+                ip: ipv4("192.168.1.55"),
+                error: "GET http://192.168.1.55:8082/ failed after 4 attempts: operation timed out".to_string(),
+            }],
+        };
+
+        let err = results
+            .ensure_single_target_found(&target)
+            .expect_err("single-host scan miss should explain the request failure");
+
+        assert!(err.to_string().contains("no Haas machine found at 192.168.1.55"));
+        assert!(err.to_string().contains("operation timed out"));
+    }
+
+    #[test]
+    fn network_scan_misses_stay_non_fatal() {
+        let target = ScanTarget {
+            label: "192.168.1.0/30".to_string(),
+            hosts: vec![ipv4("192.168.1.1"), ipv4("192.168.1.2")],
+        };
+        let results = ScanResults {
+            found: Vec::new(),
+            failed: vec![
+                ScanFailure {
+                    ip: ipv4("192.168.1.1"),
+                    error: "connection refused".to_string(),
+                },
+                ScanFailure {
+                    ip: ipv4("192.168.1.2"),
+                    error: "operation timed out".to_string(),
+                },
+            ],
+        };
+
+        results
+            .ensure_single_target_found(&target)
+            .expect("network scans should tolerate non-Haas hosts");
+    }
+
+    #[test]
+    fn single_target_scan_succeeds_when_machine_is_found() {
+        let target = ScanTarget {
+            label: "192.168.1.55".to_string(),
+            hosts: vec![ipv4("192.168.1.55")],
+        };
+        let results = ScanResults {
+            found: vec![scan_machine("192.168.1.55")],
+            failed: Vec::new(),
+        };
+
+        results
+            .ensure_single_target_found(&target)
+            .expect("single-host scan should pass when the machine was found");
     }
 
     #[test]

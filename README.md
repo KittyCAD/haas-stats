@@ -62,8 +62,8 @@ in-memory and on-disk machine cache every five minutes. Tune this with:
 enabled = true
 network = "192.168.1.0/24"
 refresh_interval_secs = 300
-scan_timeout_ms = 500
-scan_retries = 0
+scan_timeout_ms = 2000
+scan_retries = 3
 concurrency = 64
 max_hosts = 1024
 ```
