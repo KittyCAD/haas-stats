@@ -261,7 +261,6 @@ export default function App() {
             devices={devices}
             ip={route.ip}
             machine={selectedMachine}
-            machines={machines}
             onNavigate={navigate}
             status={status}
           />

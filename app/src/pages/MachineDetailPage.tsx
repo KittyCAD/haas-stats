@@ -5,7 +5,6 @@ import { AlarmList } from '../components/AlarmList'
 import { Button } from '../components/Button'
 import { LoadingState } from '../components/LoadingState'
 import { MachineStatusBadge } from '../components/MachineStatusBadge'
-import { MachineSummaryCards } from '../components/MachineSummaryCards'
 import { Panel } from '../components/Panel'
 import { StatusFieldGrid } from '../components/StatusFieldGrid'
 import type { CachedMachine } from '../api/generated/CachedMachine'
@@ -20,7 +19,6 @@ export function MachineDetailPage({
   devices,
   ip,
   machine,
-  machines,
   onNavigate,
   status,
 }: {
@@ -29,7 +27,6 @@ export function MachineDetailPage({
   devices: MachineDevicesResponse | null
   ip: string
   machine: CachedMachine | null
-  machines: CachedMachine[]
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, path: string) => void
   status: MachineStatusResponse | null
 }) {
@@ -56,8 +53,6 @@ export function MachineDetailPage({
           {detailError}
         </div>
       ) : null}
-
-      <MachineSummaryCards machines={machines} selectedStatus={status} />
 
       <Panel
         actions={status ? <MachineStatusBadge tone={tone} /> : null}

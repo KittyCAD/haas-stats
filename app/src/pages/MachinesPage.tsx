@@ -3,7 +3,6 @@ import { RefreshCw } from 'lucide-react'
 
 import { Button } from '../components/Button'
 import { LoadingState } from '../components/LoadingState'
-import { MachineSummaryCards } from '../components/MachineSummaryCards'
 import { MachinesTable } from '../components/MachinesTable'
 import { Panel } from '../components/Panel'
 import type { CachedMachine } from '../api/generated/CachedMachine'
@@ -35,8 +34,6 @@ export function MachinesPage({
 }) {
   return (
     <div className="space-y-4">
-      <MachineSummaryCards machines={machines} selectedStatus={selectedStatus} />
-
       <Panel
         actions={
           <div className="flex items-center gap-2">

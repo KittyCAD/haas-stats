@@ -69,13 +69,6 @@ export function findField(devices: DeviceStatus[], labelNeedle: string): StatusF
   return undefined
 }
 
-export function formatSequenceRange(status: MachineStatusResponse | null | undefined) {
-  if (!status) return 'Unavailable'
-  const first = status.status.first_sequence
-  const last = status.status.last_sequence
-  return `${first.toLocaleString()}-${last.toLocaleString()}`
-}
-
 export function formatTimestamp(value: string | null | undefined) {
   if (!value) return 'Unavailable'
   const date = new Date(value)
