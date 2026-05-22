@@ -8,12 +8,10 @@ use crate::cli;
 pub const DEFAULT_DISCOVERY_NETWORK: &str = "192.168.1.0/24";
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct ServiceConfig {
-    #[serde(default)]
     pub server: ServerConfig,
-    #[serde(default)]
     pub haas: HaasConfig,
-    #[serde(default)]
     pub discovery: DiscoveryConfig,
 }
 
@@ -116,119 +114,65 @@ impl ServiceConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct ServerConfig {
-    #[serde(default = "default_bind_address")]
     pub bind_address: SocketAddr,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
-            bind_address: default_bind_address(),
+            bind_address: SocketAddr::from(([127, 0, 0, 1], 8080)),
         }
     }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct HaasConfig {
-    #[serde(default = "default_haas_port")]
     pub port: u16,
-    #[serde(default)]
     pub device: Option<String>,
-    #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u64,
-    #[serde(default = "default_retries")]
     pub retries: u32,
-    #[serde(default = "default_retry_delay_ms")]
     pub retry_delay_ms: u64,
 }
 
 impl Default for HaasConfig {
     fn default() -> Self {
         Self {
-            port: default_haas_port(),
+            port: cli::DEFAULT_HAAS_PORT,
             device: None,
-            timeout_ms: default_timeout_ms(),
-            retries: default_retries(),
-            retry_delay_ms: default_retry_delay_ms(),
+            timeout_ms: cli::DEFAULT_TIMEOUT_MS,
+            retries: cli::DEFAULT_RETRIES,
+            retry_delay_ms: cli::DEFAULT_RETRY_DELAY_MS,
         }
     }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
 pub struct DiscoveryConfig {
-    #[serde(default = "default_discovery_enabled")]
     pub enabled: bool,
-    #[serde(default = "default_discovery_network")]
     pub network: String,
-    #[serde(default = "default_discovery_refresh_interval_secs")]
     pub refresh_interval_secs: u64,
-    #[serde(default = "default_discovery_scan_timeout_ms")]
     pub scan_timeout_ms: u64,
-    #[serde(default)]
     pub scan_retries: u32,
-    #[serde(default = "default_discovery_concurrency")]
     pub concurrency: usize,
-    #[serde(default = "default_discovery_max_hosts")]
     pub max_hosts: usize,
 }
 
 impl Default for DiscoveryConfig {
     fn default() -> Self {
         Self {
-            enabled: default_discovery_enabled(),
-            network: default_discovery_network(),
-            refresh_interval_secs: default_discovery_refresh_interval_secs(),
-            scan_timeout_ms: default_discovery_scan_timeout_ms(),
+            enabled: true,
+            network: DEFAULT_DISCOVERY_NETWORK.to_string(),
+            refresh_interval_secs: 300,
+            scan_timeout_ms: 500,
             scan_retries: 0,
-            concurrency: default_discovery_concurrency(),
-            max_hosts: default_discovery_max_hosts(),
+            concurrency: 64,
+            max_hosts: 1024,
         }
     }
-}
-
-fn default_bind_address() -> SocketAddr {
-    SocketAddr::from(([127, 0, 0, 1], 8080))
-}
-
-fn default_haas_port() -> u16 {
-    8082
-}
-
-fn default_timeout_ms() -> u64 {
-    cli::DEFAULT_TIMEOUT_MS
-}
-
-fn default_retries() -> u32 {
-    cli::DEFAULT_RETRIES
-}
-
-fn default_retry_delay_ms() -> u64 {
-    cli::DEFAULT_RETRY_DELAY_MS
-}
-
-fn default_discovery_enabled() -> bool {
-    true
-}
-
-fn default_discovery_network() -> String {
-    DEFAULT_DISCOVERY_NETWORK.to_string()
-}
-
-fn default_discovery_refresh_interval_secs() -> u64 {
-    300
-}
-
-fn default_discovery_scan_timeout_ms() -> u64 {
-    500
-}
-
-fn default_discovery_concurrency() -> usize {
-    64
-}
-
-fn default_discovery_max_hosts() -> usize {
-    1024
 }
 
 fn parse_bool_env(name: &str, raw: &str) -> Result<bool> {

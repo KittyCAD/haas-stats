@@ -48,9 +48,7 @@ pub async fn ping(_rqctx: RequestContext<Arc<Context>>) -> Result<HttpResponseOk
     path = "/v1/machines",
     tags = ["machines"],
 }]
-pub async fn machines_list(
-    rqctx: RequestContext<Arc<Context>>,
-) -> Result<HttpResponseOk<MachinesResponse>, HttpError> {
+pub async fn machines_list(rqctx: RequestContext<Arc<Context>>) -> Result<HttpResponseOk<MachinesResponse>, HttpError> {
     let cache = rqctx.context().machines.snapshot().await;
     Ok(HttpResponseOk(MachinesResponse {
         machines: cache.machines,

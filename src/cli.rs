@@ -205,18 +205,14 @@ mod tests {
             cli.bind_address.map(|addr| addr.to_string()).as_deref(),
             Some("127.0.0.1:9000")
         );
-        assert_eq!(
-            cli.spec_file.as_deref(),
-            Some(std::path::Path::new("openapi/api.json"))
-        );
+        assert_eq!(cli.spec_file.as_deref(), Some(std::path::Path::new("openapi/api.json")));
         assert!(cli.command.is_none());
     }
 
     #[test]
     fn parses_dump_openapi_only_flag() {
-        let cli =
-            Cli::try_parse_from(["haas-stats", "--dump-openapi-only", "--spec-file", "openapi/api.json"])
-                .expect("OpenAPI dump flags should parse");
+        let cli = Cli::try_parse_from(["haas-stats", "--dump-openapi-only", "--spec-file", "openapi/api.json"])
+            .expect("OpenAPI dump flags should parse");
 
         assert!(cli.dump_openapi_only);
         assert_eq!(cli.spec_file.as_deref(), Some(std::path::Path::new("openapi/api.json")));

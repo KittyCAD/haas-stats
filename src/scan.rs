@@ -43,7 +43,7 @@ pub async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFor
         port: args.haas_port(),
         scanned: target.hosts.len(),
         found,
-        cache_path: cache_path().ok().map(|path| path.display().to_string()),
+        cache_path: MachineCache::path().ok().map(|path| path.display().to_string()),
     };
     write_scan_report(&report, report.human(), output_format, args.out.as_deref())
 }
@@ -274,7 +274,7 @@ pub struct MachineCache {
 
 impl MachineCache {
     pub fn load() -> Result<Self> {
-        let path = cache_path()?;
+        let path = Self::path()?;
         if !path.exists() {
             return Ok(Self::default());
         }
@@ -283,7 +283,7 @@ impl MachineCache {
     }
 
     pub fn save(&self) -> Result<()> {
-        let path = cache_path()?;
+        let path = Self::path()?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
         }
@@ -304,6 +304,22 @@ impl MachineCache {
             }
         }
         self.machines.sort_by_key(|machine| (machine.ip, machine.port));
+    }
+
+    pub fn path() -> Result<PathBuf> {
+        if let Some(path) = std::env::var_os("HAAS_STATS_CACHE") {
+            return Ok(PathBuf::from(path));
+        }
+        if let Some(path) = std::env::var_os("XDG_CACHE_HOME") {
+            return Ok(PathBuf::from(path).join("haas-stats").join("machines.json"));
+        }
+        let Some(home) = std::env::var_os("HOME") else {
+            bail!("HOME is not set; set HAAS_STATS_CACHE to choose a cache path");
+        };
+        Ok(PathBuf::from(home)
+            .join(".cache")
+            .join("haas-stats")
+            .join("machines.json"))
     }
 }
 
@@ -338,22 +354,6 @@ impl CachedMachine {
             self.endpoint.clone()
         }
     }
-}
-
-fn cache_path() -> Result<PathBuf> {
-    if let Some(path) = std::env::var_os("HAAS_STATS_CACHE") {
-        return Ok(PathBuf::from(path));
-    }
-    if let Some(path) = std::env::var_os("XDG_CACHE_HOME") {
-        return Ok(PathBuf::from(path).join("haas-stats").join("machines.json"));
-    }
-    let Some(home) = std::env::var_os("HOME") else {
-        bail!("HOME is not set; set HAAS_STATS_CACHE to choose a cache path");
-    };
-    Ok(PathBuf::from(home)
-        .join(".cache")
-        .join("haas-stats")
-        .join("machines.json"))
 }
 
 fn write_scan_report<T: Serialize>(

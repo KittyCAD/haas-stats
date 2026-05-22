@@ -59,7 +59,9 @@ async fn run_tool_command(args: &Cli, command: Command) -> Result<()> {
         Command::Scan(_) => bail!("scan command reached single-machine dispatch unexpectedly"),
         Command::Doctor => run_doctor(args, &haas, output_format).await,
         Command::Status => run_status(args, &haas, output_format).await,
-        Command::Probe | Command::Current(_) | Command::Sample(_) => run_mtconnect_request(args, &haas, &command, output_format).await,
+        Command::Probe | Command::Current(_) | Command::Sample(_) => {
+            run_mtconnect_request(args, &haas, &command, output_format).await
+        }
     }
 }
 
