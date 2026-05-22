@@ -19,6 +19,15 @@ pub struct MachinesResponse {
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct DiscoveryScanResponse {
+    pub network: String,
+    pub scanned: usize,
+    pub found: Vec<CachedMachine>,
+    pub machines: Vec<CachedMachine>,
+}
+
+#[derive(Debug, Clone, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineDevicesResponse {
     #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,

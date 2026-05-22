@@ -17,7 +17,7 @@ type Story = StoryObj<typeof meta>
 export const Populated = {
   args: {
     machines: sampleMachines,
-    onSelect: () => undefined,
+    onOpenMachine: () => undefined,
     selectedIp: sampleMachines[0].ip,
     selectedStatus: sampleStatus,
   },
@@ -26,7 +26,7 @@ export const Populated = {
 export const Empty = {
   args: {
     machines: [],
-    onSelect: () => undefined,
+    onOpenMachine: () => undefined,
     selectedIp: null,
     selectedStatus: null,
   },

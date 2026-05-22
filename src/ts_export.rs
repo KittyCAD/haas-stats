@@ -12,6 +12,7 @@ fn ts_export() -> Result<(), Box<dyn std::error::Error>> {
     crate::mtconnect::DeviceStatus::export_all_to(OUT_DIR)?;
     crate::mtconnect::StatusField::export_all_to(OUT_DIR)?;
     crate::mtconnect::StatusReport::export_all_to(OUT_DIR)?;
+    crate::models::DiscoveryScanResponse::export_all_to(OUT_DIR)?;
     crate::models::MachineDevicesResponse::export_all_to(OUT_DIR)?;
     crate::models::MachineStatusResponse::export_all_to(OUT_DIR)?;
     crate::models::MachinesResponse::export_all_to(OUT_DIR)?;

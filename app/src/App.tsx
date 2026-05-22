@@ -1,46 +1,57 @@
-import {
-  Activity,
-  AlertTriangle,
-  Database,
-  Gauge,
-  Network,
-  Server,
-} from 'lucide-react'
+import type { MouseEvent } from 'react'
+import { Activity, AlertTriangle, Gauge, Network, Server } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { fetchMachineDevices, fetchMachines, fetchMachineStatus } from './api'
-import { AlarmList } from './components/AlarmList'
+import { fetchMachineDevices, fetchMachines, fetchMachineStatus, triggerDiscoveryScan } from './api'
 import { Badge } from './components/Badge'
 import { Button } from './components/Button'
-import { LoadingState } from './components/LoadingState'
-import { MachineStatusBadge } from './components/MachineStatusBadge'
-import { MachineSummaryCards } from './components/MachineSummaryCards'
-import { MachinesTable } from './components/MachinesTable'
-import { Panel } from './components/Panel'
-import { StatusFieldGrid } from './components/StatusFieldGrid'
-import { allAlarms, formatTimestamp, machineTitle, statusTone } from './lib/status'
 import type { CachedMachine } from './api/generated/CachedMachine'
+import type { DiscoveryScanResponse } from './api/generated/DiscoveryScanResponse'
 import type { MachineDevicesResponse } from './api/generated/MachineDevicesResponse'
 import type { MachineStatusResponse } from './api/generated/MachineStatusResponse'
+import type { AsyncState } from './lib/asyncState'
+import { machinePath, parseAppRoute, type AppRoute } from './lib/routing'
+import { statusTone } from './lib/status'
+import { MachineDetailPage } from './pages/MachineDetailPage'
+import { MachinesPage } from './pages/MachinesPage'
 
-type AsyncState = 'idle' | 'loading' | 'ready' | 'error'
 const MACHINE_REFRESH_MS = 15_000
 const DETAIL_REFRESH_MS = 5_000
 
 export default function App() {
+  const [route, setRoute] = useState<AppRoute>(() => parseAppRoute(window.location.pathname))
   const [machines, setMachines] = useState<CachedMachine[]>([])
   const [machinesState, setMachinesState] = useState<AsyncState>('idle')
   const [machinesError, setMachinesError] = useState<string | null>(null)
-  const [selectedIp, setSelectedIp] = useState<string | null>(null)
+  const [discoveryState, setDiscoveryState] = useState<AsyncState>('idle')
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null)
+  const [discoveryReport, setDiscoveryReport] = useState<DiscoveryScanResponse | null>(null)
   const [devices, setDevices] = useState<MachineDevicesResponse | null>(null)
   const [status, setStatus] = useState<MachineStatusResponse | null>(null)
   const [detailState, setDetailState] = useState<AsyncState>('idle')
   const [detailError, setDetailError] = useState<string | null>(null)
 
+  const selectedIp = route.page === 'machine' ? route.ip : null
   const selectedMachine = useMemo(
-    () => machines.find((machine) => machine.ip === selectedIp) ?? machines[0] ?? null,
+    () => machines.find((machine) => machine.ip === selectedIp) ?? null,
     [machines, selectedIp],
   )
+  const tone = statusTone(status)
+
+  const navigate = useCallback((event: MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (!shouldHandleNavigation(event)) return
+
+    event.preventDefault()
+    const url = new URL(path, window.location.href)
+    window.history.pushState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    setRoute(parseAppRoute(url.pathname))
+
+    if (url.hash) {
+      window.setTimeout(() => document.querySelector(url.hash)?.scrollIntoView({ block: 'start' }), 0)
+    } else {
+      window.scrollTo({ top: 0 })
+    }
+  }, [])
 
   const loadMachines = useCallback(async () => {
     setMachinesState('loading')
@@ -49,25 +60,41 @@ export default function App() {
       const response = await fetchMachines()
       setMachines(response.machines)
       setMachinesState('ready')
-      setSelectedIp((current) => current ?? response.machines[0]?.ip ?? null)
     } catch (err) {
       setMachinesState('error')
       setMachinesError(err instanceof Error ? err.message : String(err))
     }
   }, [])
 
-  const loadDetail = useCallback(async (machine: CachedMachine | null) => {
-    if (!machine) {
+  const rescanDiscovery = useCallback(async () => {
+    setDiscoveryState('loading')
+    setDiscoveryError(null)
+    try {
+      const response = await triggerDiscoveryScan()
+      setMachines(response.machines)
+      setDiscoveryReport(response)
+      setDiscoveryState('ready')
+    } catch (err) {
+      setDiscoveryState('error')
+      setDiscoveryError(err instanceof Error ? err.message : String(err))
+    }
+  }, [])
+
+  const loadDetail = useCallback(async (ip: string | null, machine: CachedMachine | null) => {
+    if (!ip) {
       setStatus(null)
       setDevices(null)
+      setDetailState('idle')
+      setDetailError(null)
       return
     }
+
     setDetailState('loading')
     setDetailError(null)
     try {
       const [liveDevices, liveStatus] = await Promise.all([
-        fetchMachineDevices(machine.ip, machine.port),
-        fetchMachineStatus(machine.ip, machine.devices[0]?.name, machine.port),
+        fetchMachineDevices(ip, machine?.port),
+        fetchMachineStatus(ip, machine?.devices[0]?.name, machine?.port),
       ])
       setDevices(liveDevices)
       setStatus(liveStatus)
@@ -78,6 +105,12 @@ export default function App() {
       setDetailState('error')
       setDetailError(err instanceof Error ? err.message : String(err))
     }
+  }, [])
+
+  useEffect(() => {
+    const onPopState = () => setRoute(parseAppRoute(window.location.pathname))
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
   useEffect(() => {
@@ -96,20 +129,19 @@ export default function App() {
   useEffect(() => {
     let intervalId: number | undefined
     const timeoutId = window.setTimeout(() => {
-      void loadDetail(selectedMachine)
-      intervalId = window.setInterval(() => void loadDetail(selectedMachine), DETAIL_REFRESH_MS)
+      void loadDetail(selectedIp, selectedMachine)
+      if (selectedIp) {
+        intervalId = window.setInterval(() => void loadDetail(selectedIp, selectedMachine), DETAIL_REFRESH_MS)
+      }
     }, 0)
 
     return () => {
       window.clearTimeout(timeoutId)
       if (intervalId) window.clearInterval(intervalId)
     }
-  }, [loadDetail, selectedMachine])
+  }, [loadDetail, selectedIp, selectedMachine])
 
-  const selectedDevice =
-    status?.status.devices.find((device) => device.name === status.device) ?? status?.status.devices[0] ?? null
-  const alarms = allAlarms(status)
-  const tone = statusTone(status)
+  const detailPath = selectedIp ? machinePath(selectedIp) : '/'
 
   return (
     <div className="min-h-screen bg-zinc-100 text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50">
@@ -122,18 +154,37 @@ export default function App() {
           </div>
         </div>
         <nav className="mt-8 flex flex-col gap-1" aria-label="Sections">
-          <Button className="justify-start" href="#machines" variant="ghost">
+          <Button
+            className="justify-start"
+            href="/"
+            onClick={(event: MouseEvent<HTMLAnchorElement>) => navigate(event, '/')}
+            variant="ghost"
+          >
             <Server aria-hidden="true" className="size-4" />
             Machines
           </Button>
-          <Button className="justify-start" href="#status" variant="ghost">
-            <Activity aria-hidden="true" className="size-4" />
-            Status
-          </Button>
-          <Button className="justify-start" href="#alarms" variant="ghost">
-            <AlertTriangle aria-hidden="true" className="size-4" />
-            Alarms
-          </Button>
+          {selectedIp ? (
+            <>
+              <Button
+                className="justify-start"
+                href={`${detailPath}#status`}
+                onClick={(event: MouseEvent<HTMLAnchorElement>) => navigate(event, `${detailPath}#status`)}
+                variant="ghost"
+              >
+                <Activity aria-hidden="true" className="size-4" />
+                Status
+              </Button>
+              <Button
+                className="justify-start"
+                href={`${detailPath}#alarms`}
+                onClick={(event: MouseEvent<HTMLAnchorElement>) => navigate(event, `${detailPath}#alarms`)}
+                variant="ghost"
+              >
+                <AlertTriangle aria-hidden="true" className="size-4" />
+                Alarms
+              </Button>
+            </>
+          ) : null}
         </nav>
         <div className="mt-auto">
           <Badge tone={tone === 'alarm' ? 'danger' : tone === 'running' ? 'success' : 'info'}>
@@ -146,123 +197,60 @@ export default function App() {
       <main className="min-h-screen p-4 lg:ml-64 lg:p-6">
         <header className="flex flex-col gap-4 pb-5 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+            <p className="text-xs font-semibold uppercase text-zinc-500 dark:text-zinc-400">
               Machine telemetry
             </p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-normal text-zinc-950 dark:text-zinc-50">
-              Haas floor monitor
-            </h1>
+            <h1 className="mt-1 text-3xl font-semibold text-zinc-950 dark:text-zinc-50">Haas floor monitor</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-zinc-300">
               Cached discovery, live MTConnect status, and alarms from the local network.
             </p>
           </div>
         </header>
 
-        <div className="space-y-4">
-          {machinesError ? (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200">
-              {machinesError}
-            </div>
-          ) : null}
-          {detailError ? (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
-              {detailError}
-            </div>
-          ) : null}
+        {machinesError ? (
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-200">
+            {machinesError}
+          </div>
+        ) : null}
 
-          <MachineSummaryCards machines={machines} selectedStatus={status} />
-
-          <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(420px,0.9fr)]">
-            <Panel
-              actions={machinesState === 'loading' ? <LoadingState label="Refreshing" /> : null}
-              eyebrow="Discovery cache"
-              title="Machines"
-            >
-              <div id="machines">
-                <MachinesTable
-                  machines={machines}
-                  onSelect={(machine) => setSelectedIp(machine.ip)}
-                  selectedIp={selectedMachine?.ip ?? null}
-                  selectedStatus={status}
-                />
-              </div>
-            </Panel>
-
-            <Panel
-              actions={status ? <MachineStatusBadge tone={tone} /> : detailState === 'loading' ? <LoadingState label="Polling" /> : null}
-              eyebrow={selectedMachine?.endpoint}
-              title={selectedMachine ? machineTitle(selectedMachine) : 'Machine detail'}
-            >
-              {!selectedMachine ? (
-                <div className="flex min-h-52 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-zinc-300 p-8 text-center text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-                  <Database aria-hidden="true" className="size-6" />
-                  <p className="text-sm leading-6">Select a discovered Haas machine to inspect live status.</p>
-                </div>
-              ) : selectedDevice ? (
-                <div className="space-y-6" id="status">
-                  <div className="grid gap-3 rounded-lg border border-zinc-200/80 bg-zinc-50 p-3 sm:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-900/60">
-                    <div className="min-w-0">
-                      <span className="block text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                        Sender
-                      </span>
-                      <strong className="mt-1 block truncate text-sm text-zinc-950 dark:text-zinc-50">
-                        {status?.status.sender ?? devices?.endpoint ?? 'Unavailable'}
-                      </strong>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="block text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                        Instance
-                      </span>
-                      <strong className="mt-1 block truncate text-sm tabular-nums text-zinc-950 dark:text-zinc-50">
-                        {status?.status.instance_id ?? selectedMachine.instance_id}
-                      </strong>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="block text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
-                        Created
-                      </span>
-                      <strong className="mt-1 block truncate text-sm text-zinc-950 dark:text-zinc-50">
-                        {formatTimestamp(status?.status.creation_time)}
-                      </strong>
-                    </div>
-                  </div>
-
-                  <section>
-                    <h3 className="mb-3 text-sm font-semibold text-zinc-950 dark:text-zinc-50">Summary</h3>
-                    <StatusFieldGrid fields={selectedDevice.summary} />
-                  </section>
-                  <section>
-                    <h3 className="mb-3 text-sm font-semibold text-zinc-950 dark:text-zinc-50">Cycle</h3>
-                    <StatusFieldGrid fields={selectedDevice.cycle} />
-                  </section>
-                  <section>
-                    <h3 className="mb-3 text-sm font-semibold text-zinc-950 dark:text-zinc-50">Production</h3>
-                    <StatusFieldGrid fields={selectedDevice.production} />
-                  </section>
-                  <section>
-                    <h3 className="mb-3 text-sm font-semibold text-zinc-950 dark:text-zinc-50">Overrides</h3>
-                    <StatusFieldGrid fields={selectedDevice.overrides} />
-                  </section>
-                  <section>
-                    <h3 className="mb-3 text-sm font-semibold text-zinc-950 dark:text-zinc-50">Spindle</h3>
-                    <StatusFieldGrid fields={selectedDevice.spindle} />
-                  </section>
-                  <section id="alarms">
-                    <h3 className="mb-3 text-sm font-semibold text-zinc-950 dark:text-zinc-50">Alarms</h3>
-                    <AlarmList alarms={alarms} />
-                  </section>
-                </div>
-              ) : detailState === 'loading' ? (
-                <LoadingState label="Loading machine status" />
-              ) : (
-                <p className="text-sm leading-6 text-zinc-500 dark:text-zinc-400">
-                  No live status loaded for this machine yet.
-                </p>
-              )}
-            </Panel>
-          </section>
-        </div>
+        {route.page === 'machine' ? (
+          <MachineDetailPage
+            detailError={detailError}
+            detailState={detailState}
+            devices={devices}
+            ip={route.ip}
+            machine={selectedMachine}
+            machines={machines}
+            onNavigate={navigate}
+            status={status}
+          />
+        ) : (
+          <MachinesPage
+            discoveryError={discoveryError}
+            discoveryReport={discoveryReport}
+            discoveryState={discoveryState}
+            machines={machines}
+            machinesState={machinesState}
+            onDiscoveryScan={rescanDiscovery}
+            onNavigate={navigate}
+            selectedIp={selectedIp}
+            selectedStatus={status}
+          />
+        )}
       </main>
     </div>
+  )
+}
+
+function shouldHandleNavigation(event: MouseEvent<HTMLAnchorElement>) {
+  const target = event.currentTarget.getAttribute('target')
+  return (
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    (!target || target === '_self')
   )
 }

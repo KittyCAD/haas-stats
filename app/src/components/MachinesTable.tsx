@@ -1,8 +1,10 @@
+import type { MouseEvent } from 'react'
 import { ChevronRight, Cpu } from 'lucide-react'
 
 import { machineSubtitle, machineTitle, statusTone } from '../lib/status'
 import type { CachedMachine } from '../api/generated/CachedMachine'
 import type { MachineStatusResponse } from '../api/generated/MachineStatusResponse'
+import { machinePath } from '../lib/routing'
 import { Button } from './Button'
 import { DataTable, type DataTableColumn } from './DataTable'
 import { MachineStatusBadge } from './MachineStatusBadge'
@@ -11,12 +13,12 @@ type MachineColumnId = 'machine' | 'endpoint' | 'agent' | 'devices' | 'status' |
 
 export function MachinesTable({
   machines,
-  onSelect,
+  onOpenMachine,
   selectedIp,
   selectedStatus,
 }: {
   machines: CachedMachine[]
-  onSelect: (machine: CachedMachine) => void
+  onOpenMachine: (event: MouseEvent<HTMLAnchorElement>, machine: CachedMachine) => void
   selectedIp: string | null
   selectedStatus: MachineStatusResponse | null
 }) {
@@ -38,7 +40,12 @@ export function MachinesTable({
       id: 'machine',
       header: 'Machine',
       renderCell: (machine) => (
-        <Button className="h-auto items-start gap-0 px-0 py-0 text-left" onClick={() => onSelect(machine)} variant="link">
+        <Button
+          className="h-auto items-start gap-0 px-0 py-0 text-left"
+          href={machinePath(machine.ip)}
+          onClick={(event: MouseEvent<HTMLAnchorElement>) => onOpenMachine(event, machine)}
+          variant="link"
+        >
           <span className="flex flex-col">
             <span className="font-semibold text-zinc-950 dark:text-zinc-50">{machineTitle(machine)}</span>
             <span className="mt-0.5 text-xs font-normal text-zinc-500 dark:text-zinc-400">
@@ -86,7 +93,13 @@ export function MachinesTable({
       headerClassName: 'text-right',
       id: 'actions',
       renderCell: (machine) => (
-        <Button aria-label={`Open ${machine.ip}`} onClick={() => onSelect(machine)} size="icon" variant="ghost">
+        <Button
+          aria-label={`Open ${machine.ip}`}
+          href={machinePath(machine.ip)}
+          onClick={(event: MouseEvent<HTMLAnchorElement>) => onOpenMachine(event, machine)}
+          size="icon"
+          variant="ghost"
+        >
           <ChevronRight aria-hidden="true" className="size-4" />
         </Button>
       ),

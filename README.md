@@ -34,6 +34,9 @@ just serve
 haas-stats --bind-address 127.0.0.1:8080
 ```
 
+The dashboard is served at `/`. Machine detail pages use `/ui/machines/<ip>` so app routes stay
+separate from API routes.
+
 Useful endpoints:
 
 ```bash

@@ -1,3 +1,4 @@
+import type { DiscoveryScanResponse } from './api/generated/DiscoveryScanResponse'
 import type { MachineDevicesResponse } from './api/generated/MachineDevicesResponse'
 import type { MachinesResponse } from './api/generated/MachinesResponse'
 import type { MachineStatusResponse } from './api/generated/MachineStatusResponse'
@@ -11,11 +12,13 @@ export class ApiError extends Error {
   }
 }
 
-async function fetchJson<T>(path: string): Promise<T> {
+async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers)
+  headers.set('Accept', 'application/json')
+
   const response = await fetch(path, {
-    headers: {
-      Accept: 'application/json',
-    },
+    ...init,
+    headers,
   })
   if (!response.ok) {
     const body = await response.text()
@@ -27,6 +30,10 @@ async function fetchJson<T>(path: string): Promise<T> {
 
 export function fetchMachines() {
   return fetchJson<MachinesResponse>('/v1/machines')
+}
+
+export function triggerDiscoveryScan() {
+  return fetchJson<DiscoveryScanResponse>('/v1/discovery/scan', { method: 'POST' })
 }
 
 export function fetchMachineDevices(ip: string, port?: number) {

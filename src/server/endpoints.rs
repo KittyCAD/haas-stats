@@ -7,18 +7,21 @@ use serde::Deserialize;
 use crate::{
     error::HaasStatsError,
     machine::MachineDevice,
-    models::{MachineDevicesResponse, MachineStatusResponse, MachinesResponse, Pong},
+    models::{DiscoveryScanResponse, MachineDevicesResponse, MachineStatusResponse, MachinesResponse, Pong},
     mtconnect,
+    scan::CachedMachine,
     server::{app, context::Context},
 };
 
 pub fn all_endpoints() -> impl Iterator<Item = dropshot::ApiEndpoint<Arc<Context>>> {
     [
         app::app_get.into(),
+        app::app_route_get.into(),
         app::assets_get.into(),
         get_schema.into(),
         ping.into(),
         machines_list.into(),
+        discovery_scan.into(),
         machine_devices_get.into(),
         machine_status_get.into(),
     ]
@@ -53,6 +56,30 @@ pub async fn ping(_rqctx: RequestContext<Arc<Context>>) -> Result<HttpResponseOk
 pub async fn machines_list(rqctx: RequestContext<Arc<Context>>) -> Result<HttpResponseOk<MachinesResponse>, HttpError> {
     let cache = rqctx.context().machines.snapshot().await;
     Ok(HttpResponseOk(MachinesResponse {
+        machines: cache.machines,
+    }))
+}
+
+#[endpoint {
+    method = POST,
+    path = "/v1/discovery/scan",
+    tags = ["discovery"],
+}]
+pub async fn discovery_scan(
+    rqctx: RequestContext<Arc<Context>>,
+) -> Result<HttpResponseOk<DiscoveryScanResponse>, HttpError> {
+    let context = rqctx.context();
+    let report = context
+        .machines
+        .refresh_now(&context.config)
+        .await
+        .map_err(HaasStatsError::from)?;
+    let cache = context.machines.snapshot().await;
+
+    Ok(HttpResponseOk(DiscoveryScanResponse {
+        network: report.network,
+        scanned: report.scanned,
+        found: report.found.iter().map(CachedMachine::from_scan_machine).collect(),
         machines: cache.machines,
     }))
 }

@@ -17,6 +17,22 @@ mod app_files {
     unpublished = true,
 }]
 pub async fn app_get(_rqctx: RequestContext<Arc<Context>>) -> Result<Response<Body>, HttpError> {
+    index_response()
+}
+
+#[endpoint {
+    method = GET,
+    path = "/ui/{path:.*}",
+    unpublished = true,
+}]
+pub async fn app_route_get(
+    _rqctx: RequestContext<Arc<Context>>,
+    _req_path: Path<AppRoutePath>,
+) -> Result<Response<Body>, HttpError> {
+    index_response()
+}
+
+fn index_response() -> Result<Response<Body>, HttpError> {
     Response::builder()
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .body(Body::with_content(app_files::INDEX_HTML))
@@ -51,5 +67,10 @@ pub async fn assets_get(
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct AssetPath {
+    pub path: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AppRoutePath {
     pub path: Vec<String>,
 }

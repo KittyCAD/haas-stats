@@ -13,6 +13,7 @@ fn test_openapi() {
     assert_eq!(spec.info.title, "Haas Stats API");
     assert!(spec.paths.paths.contains_key("/openapi.json"));
     assert!(spec.paths.paths.contains_key("/ping"));
+    assert!(spec.paths.paths.contains_key("/v1/discovery/scan"));
     assert!(spec.paths.paths.contains_key("/v1/machines"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/devices"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/status"));

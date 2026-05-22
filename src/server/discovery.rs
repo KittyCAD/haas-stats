@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
-use tokio::sync::RwLock;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::{
     client::ClientSettings,
@@ -11,6 +11,7 @@ use crate::{
 
 pub struct MachineRegistry {
     cache: RwLock<MachineCache>,
+    refresh_lock: Mutex<()>,
 }
 
 impl MachineRegistry {
@@ -24,6 +25,7 @@ impl MachineRegistry {
         };
         Self {
             cache: RwLock::new(cache),
+            refresh_lock: Mutex::new(()),
         }
     }
 
@@ -38,7 +40,7 @@ impl MachineRegistry {
 
         tokio::spawn(async move {
             loop {
-                match self.refresh(&config).await {
+                match self.refresh_now(&config).await {
                     Ok(report) => {
                         eprintln!(
                             "Haas discovery refreshed: network={} scanned={} found={}",
@@ -58,7 +60,8 @@ impl MachineRegistry {
         });
     }
 
-    async fn refresh(&self, config: &ServiceConfig) -> Result<DiscoveryReport> {
+    pub async fn refresh_now(&self, config: &ServiceConfig) -> Result<DiscoveryReport> {
+        let _guard = self.refresh_lock.lock().await;
         let settings = ClientSettings::new(
             config.haas.port,
             Duration::from_millis(config.discovery.scan_timeout_ms),
