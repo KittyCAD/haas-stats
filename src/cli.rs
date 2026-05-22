@@ -1,4 +1,8 @@
-use std::{net::IpAddr, num::NonZeroU64, path::PathBuf};
+use std::{
+    net::IpAddr,
+    num::{NonZeroU64, NonZeroUsize},
+    path::PathBuf,
+};
 
 use clap::{Args, Parser, Subcommand};
 
@@ -44,6 +48,7 @@ pub struct Cli {
 #[command(rename_all = "kebab-case")]
 pub enum Command {
     ListDevices,
+    Scan(ScanArgs),
     Doctor,
     Status,
     Probe,
@@ -69,6 +74,20 @@ pub struct SampleArgs {
     pub count: Option<NonZeroU64>,
 }
 
+#[derive(Args, Debug, Clone, PartialEq, Eq)]
+pub struct ScanArgs {
+    #[arg(long)]
+    pub network: Option<String>,
+    #[arg(long, default_value = "500")]
+    pub scan_timeout_ms: NonZeroU64,
+    #[arg(long, default_value_t = 0)]
+    pub scan_retries: u32,
+    #[arg(long, default_value = "64")]
+    pub concurrency: NonZeroUsize,
+    #[arg(long, default_value = "1024")]
+    pub max_hosts: NonZeroUsize,
+}
+
 impl Command {
     pub fn default_command() -> Self {
         Self::Current(StreamQueryArgs::default())
@@ -77,6 +96,7 @@ impl Command {
     pub fn mtconnect_endpoint(&self) -> Option<&'static str> {
         match self {
             Command::ListDevices => None,
+            Command::Scan(_) => None,
             Command::Doctor => None,
             Command::Status => Some("current"),
             Command::Probe => Some("probe"),
