@@ -384,6 +384,43 @@ pub struct StreamsHeader {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(rename = "MTConnectError")]
+pub struct MtConnectErrorDocument {
+    #[serde(rename = "Header")]
+    pub header: ErrorHeader,
+    #[serde(rename = "Errors")]
+    pub errors: Option<Errors>,
+    #[serde(rename = "Error")]
+    pub error: Option<MtConnectError>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ErrorHeader {
+    #[serde(rename = "@creationTime")]
+    pub creation_time: Option<Timestamp>,
+    #[serde(rename = "@sender")]
+    pub sender: Option<String>,
+    #[serde(rename = "@instanceId")]
+    pub instance_id: Option<u64>,
+    #[serde(rename = "@version")]
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Errors {
+    #[serde(rename = "Error", default)]
+    pub errors: Vec<MtConnectError>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct MtConnectError {
+    #[serde(rename = "@errorCode")]
+    pub error_code: Option<String>,
+    #[serde(rename = "$text")]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Streams {
     #[serde(rename = "DeviceStream")]
     pub device_streams: Vec<DeviceStream>,
@@ -779,6 +816,7 @@ fn add_units_from_data_items(units: &mut UnitsMap, data_items: Option<&DataItems
 pub enum ParsedDocument {
     Devices(MtConnectDevices),
     Streams(MtConnectStreams),
+    Errors(MtConnectErrorDocument),
 }
 
 impl ParsedDocument {
@@ -786,6 +824,7 @@ impl ParsedDocument {
         match self {
             ParsedDocument::Devices(devices) => devices.summary(),
             ParsedDocument::Streams(streams) => streams.summary(),
+            ParsedDocument::Errors(errors) => errors.summary(),
         }
     }
 
@@ -793,7 +832,30 @@ impl ParsedDocument {
         match self {
             ParsedDocument::Devices(devices) => render_devices_human(devices),
             ParsedDocument::Streams(streams) => render_streams_human(streams, units),
+            ParsedDocument::Errors(errors) => render_errors_human(errors),
         }
+    }
+
+    pub fn ndjson(&self, units: Option<&UnitsMap>) -> Result<String, serde_json::Error> {
+        let mut out = String::new();
+        match self {
+            ParsedDocument::Devices(devices) => {
+                for record in device_records(devices) {
+                    push_json_line(&mut out, &record)?;
+                }
+            }
+            ParsedDocument::Streams(streams) => {
+                for record in observation_records(streams, units) {
+                    push_json_line(&mut out, &record)?;
+                }
+            }
+            ParsedDocument::Errors(errors) => {
+                for record in error_records(errors) {
+                    push_json_line(&mut out, &record)?;
+                }
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -805,15 +867,23 @@ pub fn parse_streams(xml: &str) -> Result<MtConnectStreams, quick_xml::DeError> 
     quick_xml::de::from_str(xml)
 }
 
+pub fn parse_errors(xml: &str) -> Result<MtConnectErrorDocument, quick_xml::DeError> {
+    quick_xml::de::from_str(xml)
+}
+
 pub fn parse_any(xml: &str) -> Result<ParsedDocument, ParseAnyError> {
     match parse_streams(xml) {
         Ok(streams) => Ok(ParsedDocument::Streams(streams)),
         Err(streams_err) => match parse_devices(xml) {
             Ok(devices) => Ok(ParsedDocument::Devices(devices)),
-            Err(devices_err) => Err(ParseAnyError {
-                streams: streams_err,
-                devices: devices_err,
-            }),
+            Err(devices_err) => match parse_errors(xml) {
+                Ok(errors) => Ok(ParsedDocument::Errors(errors)),
+                Err(errors_err) => Err(ParseAnyError {
+                    streams: Box::new(streams_err),
+                    devices: Box::new(devices_err),
+                    errors: Box::new(errors_err),
+                }),
+            },
         },
     }
 }
@@ -827,10 +897,542 @@ pub enum MtConnectValidationError {
 }
 
 #[derive(Debug, Error)]
-#[error("failed to parse as MTConnect streams ({streams}) or MTConnect devices ({devices})")]
+#[error(
+    "failed to parse as MTConnect streams ({streams}), MTConnect devices ({devices}), or MTConnect errors ({errors})"
+)]
 pub struct ParseAnyError {
-    streams: quick_xml::DeError,
-    devices: quick_xml::DeError,
+    streams: Box<quick_xml::DeError>,
+    devices: Box<quick_xml::DeError>,
+    errors: Box<quick_xml::DeError>,
+}
+
+impl MtConnectErrorDocument {
+    pub fn all_errors(&self) -> Vec<&MtConnectError> {
+        let mut errors = Vec::new();
+        if let Some(error) = &self.error {
+            errors.push(error);
+        }
+        if let Some(container) = &self.errors {
+            errors.extend(container.errors.iter());
+        }
+        errors
+    }
+
+    pub fn summary(&self) -> String {
+        let count = self.all_errors().len();
+        format!("MTConnect Errors\nErrors: {count}")
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct StatusReport {
+    pub creation_time: Timestamp,
+    pub sender: String,
+    pub instance_id: u64,
+    pub version: String,
+    pub buffer_size: u64,
+    pub first_sequence: Sequence,
+    pub last_sequence: Sequence,
+    pub next_sequence: Sequence,
+    pub devices: Vec<DeviceStatus>,
+}
+
+impl StatusReport {
+    pub fn human(&self) -> String {
+        let mut out = String::new();
+        let _ = writeln!(out, "Haas Status");
+        let _ = writeln!(
+            out,
+            "Created: {}  Sender: {}  Version: {}  Seq: {}-{} next {}",
+            self.creation_time, self.sender, self.version, self.first_sequence, self.last_sequence, self.next_sequence
+        );
+
+        for device in &self.devices {
+            let _ = writeln!(out);
+            if let Some(uuid) = &device.uuid {
+                let _ = writeln!(out, "Device: {} ({uuid})", device.name);
+            } else {
+                let _ = writeln!(out, "Device: {}", device.name);
+            }
+            render_status_fields(&mut out, "Summary", &device.summary);
+            render_status_fields(&mut out, "Cycle", &device.cycle);
+            render_status_fields(&mut out, "Production", &device.production);
+            render_status_fields(&mut out, "Overrides", &device.overrides);
+            render_status_fields(&mut out, "Spindle", &device.spindle);
+
+            if !device.alarms.is_empty() {
+                let _ = writeln!(out, "  Alarms");
+                for alarm in &device.alarms {
+                    let _ = writeln!(
+                        out,
+                        "    {}  Alarm {}  {}",
+                        alarm.timestamp, alarm.alarm_number, alarm.text
+                    );
+                }
+            }
+        }
+
+        out
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct DeviceStatus {
+    pub name: String,
+    pub uuid: Option<String>,
+    pub summary: Vec<StatusField>,
+    pub cycle: Vec<StatusField>,
+    pub production: Vec<StatusField>,
+    pub overrides: Vec<StatusField>,
+    pub spindle: Vec<StatusField>,
+    pub alarms: Vec<AlarmStatus>,
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct StatusField {
+    pub label: String,
+    pub data_item_id: String,
+    pub value: String,
+    pub timestamp: Timestamp,
+    pub sequence: Sequence,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AlarmStatus {
+    pub alarm_number: u32,
+    pub timestamp: Timestamp,
+    pub text: String,
+}
+
+pub fn status_report(streams: &MtConnectStreams, units: Option<&UnitsMap>) -> StatusReport {
+    let devices = streams
+        .streams
+        .device_streams
+        .iter()
+        .map(|device| device_status(device, units))
+        .collect();
+    StatusReport {
+        creation_time: streams.header.creation_time.clone(),
+        sender: streams.header.sender.clone(),
+        instance_id: streams.header.instance_id,
+        version: streams.header.version.clone(),
+        buffer_size: streams.header.buffer_size,
+        first_sequence: streams.header.first_sequence,
+        last_sequence: streams.header.last_sequence,
+        next_sequence: streams.header.next_sequence,
+        devices,
+    }
+}
+
+fn render_status_fields(out: &mut String, title: &str, fields: &[StatusField]) {
+    if fields.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "  {title}");
+    let max_label = fields.iter().map(|field| field.label.len()).max().unwrap_or(0);
+    for field in fields {
+        let _ = writeln!(
+            out,
+            "    {label:width$} {value}",
+            label = field.label,
+            value = field.value,
+            width = max_label
+        );
+    }
+}
+
+fn device_status(device: &DeviceStream, units: Option<&UnitsMap>) -> DeviceStatus {
+    let mut status = DeviceStatus {
+        name: device.name.clone(),
+        uuid: device.uuid.clone(),
+        summary: Vec::new(),
+        cycle: Vec::new(),
+        production: Vec::new(),
+        overrides: Vec::new(),
+        spindle: Vec::new(),
+        alarms: Vec::new(),
+    };
+
+    for component in &device.component_streams {
+        if let Some(samples) = &component.samples {
+            for item in &samples.items {
+                if let Some((bucket, field)) = status_field_from_stream_data(item, units) {
+                    status.push(bucket, field);
+                }
+            }
+        }
+
+        if let Some(events) = &component.events {
+            for item in &events.items {
+                if let Some((bucket, field)) = status_field_from_stream_data(item, units) {
+                    status.push(bucket, field);
+                }
+                if let StreamData::Message(message) = item {
+                    status.alarms.extend(alarm_statuses(message));
+                }
+            }
+        }
+    }
+
+    status
+}
+
+impl DeviceStatus {
+    fn push(&mut self, bucket: StatusBucket, field: StatusField) {
+        let fields = match bucket {
+            StatusBucket::Summary => &mut self.summary,
+            StatusBucket::Cycle => &mut self.cycle,
+            StatusBucket::Production => &mut self.production,
+            StatusBucket::Overrides => &mut self.overrides,
+            StatusBucket::Spindle => &mut self.spindle,
+        };
+        if let Some(existing) = fields
+            .iter_mut()
+            .find(|existing| existing.data_item_id == field.data_item_id)
+        {
+            *existing = field;
+        } else {
+            fields.push(field);
+        }
+    }
+}
+
+fn status_field_from_stream_data(data: &StreamData, units: Option<&UnitsMap>) -> Option<(StatusBucket, StatusField)> {
+    match data {
+        StreamData::Message(message) => {
+            status_field_from_stream_value("Message", &message.meta, ValueStyle::Raw, units)
+        }
+        _ => {
+            let (label, value, style) = stream_data_parts(data)?;
+            status_field_from_stream_value(label, value, style, units)
+        }
+    }
+}
+
+fn status_field_from_stream_value(
+    base_label: &str,
+    value: &StreamValue,
+    style: ValueStyle,
+    units: Option<&UnitsMap>,
+) -> Option<(StatusBucket, StatusField)> {
+    let id = value.data_item_id.0.as_str();
+    let bucket = status_bucket(id, value.name.as_deref(), base_label)?;
+    let label = status_label(id, value.name.as_deref(), base_label);
+    let mut rendered = format_data_value(value.value.as_ref(), style);
+    if id == "aalarms" && rendered == "Unavailable" {
+        rendered = "None".to_string();
+    } else if let Some(unit) = lookup_unit(units, &value.data_item_id) {
+        if matches!(value.value.as_ref(), Some(DataValue::Number(_))) {
+            let unit_label = unit_label(unit);
+            if !unit_label.is_empty() {
+                rendered = format!("{rendered} {unit_label}");
+            }
+        }
+    }
+    Some((
+        bucket,
+        StatusField {
+            label,
+            data_item_id: id.to_string(),
+            value: rendered,
+            timestamp: value.timestamp.clone(),
+            sequence: value.sequence,
+        },
+    ))
+}
+
+fn alarm_statuses(message: &Message) -> Vec<AlarmStatus> {
+    message
+        .haas
+        .as_ref()
+        .and_then(|haas| haas.alarms.as_ref())
+        .map(|alarms| {
+            alarms
+                .alarms
+                .iter()
+                .map(|alarm| AlarmStatus {
+                    alarm_number: alarm.alarm_number,
+                    timestamp: alarm.timestamp.clone(),
+                    text: alarm
+                        .text
+                        .as_deref()
+                        .filter(|text| !text.trim().is_empty())
+                        .unwrap_or("Unavailable")
+                        .to_string(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn status_bucket(id: &str, _name: Option<&str>, base_label: &str) -> Option<StatusBucket> {
+    match id {
+        "avail" | "mode" | "rstat" | "estop" | "ncprog" => Some(StatusBucket::Summary),
+        "lcycle" | "tcycle" | "cyremtim" | "pcycle" => Some(StatusBucket::Cycle),
+        "m30c1" | "m30c2" | "machineruntime" | "lpremain" => Some(StatusBucket::Production),
+        "fdovrd" | "ssovrd" | "rovrd" => Some(StatusBucket::Overrides),
+        "sspeed" => Some(StatusBucket::Spindle),
+        "aalarms" => Some(StatusBucket::Summary),
+        _ if base_label == "Active axes" => Some(StatusBucket::Summary),
+        _ => None,
+    }
+}
+
+fn status_label(id: &str, name: Option<&str>, base_label: &str) -> String {
+    match id {
+        "avail" => "Availability".to_string(),
+        "mode" => "Mode".to_string(),
+        "rstat" => "Execution".to_string(),
+        "estop" => "Emergency stop".to_string(),
+        "ncprog" => "Program".to_string(),
+        "aalarms" => "Active alarms".to_string(),
+        "lcycle" => "Last cycle".to_string(),
+        "tcycle" => "This cycle".to_string(),
+        "cyremtim" => "Cycle remaining".to_string(),
+        "pcycle" => "Previous cycle".to_string(),
+        "m30c1" => "M30 counter 1".to_string(),
+        "m30c2" => "M30 counter 2".to_string(),
+        "machineruntime" => "Machine runtime".to_string(),
+        "lpremain" => "Loops remaining".to_string(),
+        "fdovrd" => "Feedrate override".to_string(),
+        "ssovrd" => "Spindle override".to_string(),
+        "rovrd" => "Rapid override".to_string(),
+        "sspeed" => "Spindle speed".to_string(),
+        _ => name
+            .filter(|value| !value.trim().is_empty())
+            .map(title_case)
+            .unwrap_or_else(|| base_label.to_string()),
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum StatusBucket {
+    Summary,
+    Cycle,
+    Production,
+    Overrides,
+    Spindle,
+}
+
+#[derive(Debug, Serialize)]
+struct DeviceRecord {
+    document: &'static str,
+    device_name: String,
+    uuid: Option<String>,
+    manufacturer: Option<String>,
+    model: Option<String>,
+    serial_number: Option<String>,
+    software_version: Option<String>,
+    machine_type: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct ObservationRecord {
+    document: &'static str,
+    device_name: String,
+    device_uuid: Option<String>,
+    component: String,
+    component_id: String,
+    component_name: Option<String>,
+    section: &'static str,
+    kind: String,
+    data_item_id: String,
+    name: Option<String>,
+    sub_type: Option<String>,
+    timestamp: String,
+    sequence: u64,
+    value: String,
+    unit: Option<&'static str>,
+    alarm_number: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+struct ErrorRecord {
+    document: &'static str,
+    error_code: Option<String>,
+    text: Option<String>,
+}
+
+fn push_json_line<T: Serialize>(out: &mut String, value: &T) -> Result<(), serde_json::Error> {
+    out.push_str(&serde_json::to_string(value)?);
+    out.push('\n');
+    Ok(())
+}
+
+fn device_records(devices: &MtConnectDevices) -> Vec<DeviceRecord> {
+    devices
+        .devices
+        .devices
+        .iter()
+        .map(|device| {
+            let description = device.description.as_ref();
+            DeviceRecord {
+                document: "devices",
+                device_name: device.name.clone(),
+                uuid: device.uuid.clone(),
+                manufacturer: description.and_then(|description| description.manufacturer.clone()),
+                model: description.and_then(|description| description.model.clone()),
+                serial_number: description.and_then(|description| description.serial_number.clone()),
+                software_version: description.and_then(|description| description.software_version.clone()),
+                machine_type: description.and_then(|description| description.machine_type.clone()),
+            }
+        })
+        .collect()
+}
+
+fn observation_records(streams: &MtConnectStreams, units: Option<&UnitsMap>) -> Vec<ObservationRecord> {
+    let mut records = Vec::new();
+    for device in &streams.streams.device_streams {
+        for component in &device.component_streams {
+            let context = RecordContext {
+                device,
+                component,
+                units,
+            };
+            if let Some(samples) = &component.samples {
+                for item in &samples.items {
+                    records.extend(stream_data_records(&context, "sample", item));
+                }
+            }
+            if let Some(events) = &component.events {
+                for item in &events.items {
+                    records.extend(stream_data_records(&context, "event", item));
+                }
+            }
+            if let Some(condition) = &component.condition {
+                for item in &condition.items {
+                    records.push(condition_record(device, component, item));
+                }
+            }
+        }
+    }
+    records
+}
+
+struct RecordContext<'a> {
+    device: &'a DeviceStream,
+    component: &'a ComponentStream,
+    units: Option<&'a UnitsMap>,
+}
+
+fn stream_data_records(
+    context: &RecordContext<'_>,
+    section: &'static str,
+    data: &StreamData,
+) -> Vec<ObservationRecord> {
+    match data {
+        StreamData::Message(message) => {
+            let mut records = vec![stream_value_record(
+                context,
+                section,
+                "Message",
+                &message.meta,
+                ValueStyle::Raw,
+                None,
+            )];
+            for alarm in alarm_statuses(message) {
+                records.push(ObservationRecord {
+                    document: "streams",
+                    device_name: context.device.name.clone(),
+                    device_uuid: context.device.uuid.clone(),
+                    component: context.component.component.clone(),
+                    component_id: context.component.component_id.clone(),
+                    component_name: context.component.name.clone(),
+                    section,
+                    kind: "Alarm".to_string(),
+                    data_item_id: message.meta.data_item_id.0.clone(),
+                    name: message.meta.name.clone(),
+                    sub_type: None,
+                    timestamp: alarm.timestamp.0,
+                    sequence: message.meta.sequence.0,
+                    value: alarm.text,
+                    unit: None,
+                    alarm_number: Some(alarm.alarm_number),
+                });
+            }
+            records
+        }
+        _ => {
+            let Some((kind, value, style)) = stream_data_parts(data) else {
+                return Vec::new();
+            };
+            vec![stream_value_record(context, section, kind, value, style, None)]
+        }
+    }
+}
+
+fn stream_value_record(
+    context: &RecordContext<'_>,
+    section: &'static str,
+    kind: &str,
+    value: &StreamValue,
+    style: ValueStyle,
+    alarm_number: Option<u32>,
+) -> ObservationRecord {
+    let unit = lookup_unit(context.units, &value.data_item_id).and_then(|unit| {
+        let label = unit_label(unit);
+        if label.is_empty() { None } else { Some(label) }
+    });
+    ObservationRecord {
+        document: "streams",
+        device_name: context.device.name.clone(),
+        device_uuid: context.device.uuid.clone(),
+        component: context.component.component.clone(),
+        component_id: context.component.component_id.clone(),
+        component_name: context.component.name.clone(),
+        section,
+        kind: kind.to_string(),
+        data_item_id: value.data_item_id.0.clone(),
+        name: value.name.clone(),
+        sub_type: value.sub_type.map(|sub_type| sub_type.to_string()),
+        timestamp: value.timestamp.0.clone(),
+        sequence: value.sequence.0,
+        value: format_data_value(value.value.as_ref(), style),
+        unit,
+        alarm_number,
+    }
+}
+
+fn condition_record(
+    device: &DeviceStream,
+    component: &ComponentStream,
+    condition: &ConditionValue,
+) -> ObservationRecord {
+    let (kind, data) = match condition {
+        ConditionValue::Fault(data) => ("Fault", data),
+        ConditionValue::Warning(data) => ("Warning", data),
+        ConditionValue::Normal(data) => ("Normal", data),
+    };
+    ObservationRecord {
+        document: "streams",
+        device_name: device.name.clone(),
+        device_uuid: device.uuid.clone(),
+        component: component.component.clone(),
+        component_id: component.component_id.clone(),
+        component_name: component.name.clone(),
+        section: "condition",
+        kind: kind.to_string(),
+        data_item_id: data.data_item_id.0.clone(),
+        name: data.name.clone(),
+        sub_type: None,
+        timestamp: data.timestamp.0.clone(),
+        sequence: data.sequence.0,
+        value: format_data_value(data.value.as_ref(), ValueStyle::Raw),
+        unit: None,
+        alarm_number: None,
+    }
+}
+
+fn error_records(errors: &MtConnectErrorDocument) -> Vec<ErrorRecord> {
+    errors
+        .all_errors()
+        .into_iter()
+        .map(|error| ErrorRecord {
+            document: "errors",
+            error_code: error.error_code.clone(),
+            text: error.text.clone(),
+        })
+        .collect()
 }
 
 fn render_devices_human(devices: &MtConnectDevices) -> String {
@@ -869,6 +1471,26 @@ fn render_devices_human(devices: &MtConnectDevices) -> String {
                 let _ = writeln!(out, "  Type: {machine_type}");
             }
         }
+    }
+
+    out
+}
+
+fn render_errors_human(errors: &MtConnectErrorDocument) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "MTConnect Errors");
+    if let Some(created) = &errors.header.creation_time {
+        let _ = writeln!(out, "Created: {created}");
+    }
+
+    for error in errors.all_errors() {
+        let code = error.error_code.as_deref().unwrap_or("UNKNOWN");
+        let text = error
+            .text
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or("No error detail");
+        let _ = writeln!(out, "- {code}: {text}");
     }
 
     out
@@ -1438,6 +2060,15 @@ mod tests {
 </MTConnectStreams>
 "#;
 
+    const ERROR_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<MTConnectError>
+  <Header creationTime="2026-01-30T21:02:32.256Z" sender="NGC" instanceId="1769797550" version="1.2.0.1.2"/>
+  <Errors>
+    <Error errorCode="INVALID_XPATH">Bad path</Error>
+  </Errors>
+</MTConnectError>
+"#;
+
     #[test]
     fn parses_devices_xml() {
         let devices = parse_devices(DEVICES_XML).expect("devices xml should parse");
@@ -1480,6 +2111,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_error_xml() {
+        let parsed = parse_any(ERROR_XML).expect("error xml should parse");
+        let ParsedDocument::Errors(errors) = parsed else {
+            panic!("expected error document");
+        };
+        let errors = errors.all_errors();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].error_code.as_deref(), Some("INVALID_XPATH"));
+        assert_eq!(errors[0].text.as_deref(), Some("Bad path"));
+    }
+
+    #[test]
     fn rejects_empty_data_item_id() {
         #[derive(Deserialize)]
         struct Item {
@@ -1514,5 +2157,30 @@ mod tests {
         assert!(human.contains("mm/min"));
         assert!(human.contains("Execution"));
         assert!(human.contains("Stopped"));
+    }
+
+    #[test]
+    fn builds_status_report() {
+        let devices = parse_devices(DEVICES_XML).expect("devices xml should parse");
+        let units = collect_units(&devices);
+        let streams = parse_streams(STREAMS_XML).expect("streams xml should parse");
+        let report = status_report(&streams, Some(&units));
+        assert_eq!(report.devices.len(), 1);
+        assert_eq!(report.devices[0].name, "SMINIMILL");
+        assert!(report.devices[0].summary.iter().any(|field| field.label == "Execution"));
+        assert!(report.human().contains("Haas Status"));
+    }
+
+    #[test]
+    fn renders_streams_as_ndjson() {
+        let devices = parse_devices(DEVICES_XML).expect("devices xml should parse");
+        let units = collect_units(&devices);
+        let streams = parse_streams(STREAMS_XML).expect("streams xml should parse");
+        let ndjson = ParsedDocument::Streams(streams)
+            .ndjson(Some(&units))
+            .expect("streams should render as ndjson");
+        let lines: Vec<&str> = ndjson.lines().collect();
+        assert!(lines.iter().any(|line| line.contains(r#""data_item_id":"rstat""#)));
+        assert!(lines.iter().any(|line| line.contains(r#""unit":"mm/min""#)));
     }
 }

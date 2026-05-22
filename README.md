@@ -2,11 +2,22 @@
 
 ## Machine setup
 
-Setting 143 "Machine Data Collect" (under Settings->Miscellaneous) must be set to a non-zero value,
-e.g. 8082. This is the port used to communicate with the machine. This tool will default to `8082`,
-but can be overridden with the `--port` argument.
+This tool talks to the Haas MTConnect HTTP endpoint. Haas documents MTConnect as using the fixed
+TCP port `8082`, and this tool defaults to that port.
+
+Do not confuse MTConnect with Haas Machine Data Collection (MDC) Q/E commands. Setting 143
+"Machine Data Collect" is for the separate MDC TCP command port, often shown as `5051` in Haas
+examples. Haas explicitly says not to set Setting 143 to `8082` because `8082` is reserved by the
+control for other purposes.
 
 The machine's IP address can be found under Settings->Network->Wired connection.
+
+You can set local defaults with environment variables:
+
+```bash
+export HAAS_IP=192.168.1.55
+export HAAS_DEVICE=VF-3SSYT
+```
 
 ## Run the tool
 
@@ -15,3 +26,14 @@ cargo run --release -- --ip 192.168.1.246 --port 8082 current
 ```
 
 Note that some terminals on macOS will need `sudo` to access the local network.
+
+## Useful commands
+
+```bash
+haas-stats doctor
+haas-stats status
+haas-stats current --human
+haas-stats sample --from 30993 --count 100 --ndjson
+haas-stats sample --data-item rstat --count 10 --ndjson
+haas-stats current --mt-path "//DataItem[@id='rstat']" --human
+```

@@ -30,6 +30,33 @@ pub struct RetryPolicy {
     delay: Duration,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueryParam {
+    name: &'static str,
+    value: String,
+}
+
+impl QueryParam {
+    pub fn new(name: &'static str, value: impl Into<String>) -> Self {
+        Self {
+            name,
+            value: value.into(),
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
+    pub fn set_value(&mut self, value: impl Into<String>) {
+        self.value = value.into();
+    }
+}
+
 impl RetryPolicy {
     pub fn new(retries: u32, delay: Duration) -> Self {
         Self { retries, delay }
@@ -66,7 +93,11 @@ impl HaasClient {
     }
 
     pub async fn get(&self, path: &str) -> Result<Vec<u8>> {
-        let url = format_http_url(self.ip, self.port, path);
+        self.get_with_query(path, &[]).await
+    }
+
+    pub async fn get_with_query(&self, path: &str, query: &[QueryParam]) -> Result<Vec<u8>> {
+        let url = format_http_url_with_query(self.ip, self.port, path, query);
         let host = host_header(self.ip, self.port);
         let attempts = self.retry.attempts();
         let mut attempt = 1;
@@ -175,6 +206,42 @@ fn format_http_url(ip: IpAddr, port: u16, path: &str) -> String {
     format!("http://{}{path}", host_header(ip, port))
 }
 
+fn format_http_url_with_query(ip: IpAddr, port: u16, path: &str, query: &[QueryParam]) -> String {
+    let mut url = format_http_url(ip, port, path);
+    if !query.is_empty() {
+        url.push('?');
+        for (idx, param) in query.iter().enumerate() {
+            if idx > 0 {
+                url.push('&');
+            }
+            url.push_str(param.name());
+            url.push('=');
+            if param.name() == "path" {
+                url.push_str(param.value());
+            } else {
+                url.push_str(&percent_encode_query_value(param.value()));
+            }
+        }
+    }
+    url
+}
+
+fn percent_encode_query_value(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => encoded.push(byte as char),
+            _ => {
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                encoded.push('%');
+                encoded.push(HEX[(byte >> 4) as usize] as char);
+                encoded.push(HEX[(byte & 0x0f) as usize] as char);
+            }
+        }
+    }
+    encoded
+}
+
 #[cfg(test)]
 mod tests {
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -195,6 +262,18 @@ mod tests {
         assert_eq!(
             format_http_url(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 55)), 8082, "/VF-3SSYT/current"),
             "http://192.168.1.55:8082/VF-3SSYT/current"
+        );
+        assert_eq!(
+            format_http_url_with_query(
+                IpAddr::V4(Ipv4Addr::new(192, 168, 1, 55)),
+                8082,
+                "/VF-3SSYT/sample",
+                &[
+                    QueryParam::new("path", "//DataItem[@id=\"rstat\"]"),
+                    QueryParam::new("count", "10")
+                ]
+            ),
+            "http://192.168.1.55:8082/VF-3SSYT/sample?path=//DataItem[@id=\"rstat\"]&count=10"
         );
     }
 
