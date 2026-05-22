@@ -59,20 +59,23 @@ async fn run_command(args: Cli) -> Result<(), Box<dyn Error>> {
                 let json = serde_json::to_string_pretty(&names)?;
                 output::write(&json, args.out.as_ref())?;
             }
-            OutputFormat::Xml => unreachable!("xml rejected earlier"),
+            OutputFormat::Xml => return Err("--xml is not supported for list-devices".into()),
         }
         return Ok(());
     }
 
-    let (path, device_name) = resolve_path(&args, command, &haas).await?;
+    let resolved = resolve_path(&args, command, &haas).await?;
 
     let units = if output_format == OutputFormat::Human && command != Command::Probe {
-        match haas.fetch_units(device_name.as_deref()).await {
-            Ok(units) => Some(units),
-            Err(err) => {
-                eprintln!("Warning: failed to load units from probe: {err}");
-                None
-            }
+        match resolved.device_name.as_deref() {
+            Some(device_name) => match haas.fetch_units(device_name).await {
+                Ok(units) => Some(units),
+                Err(err) => {
+                    eprintln!("Warning: failed to load units from probe: {err}");
+                    None
+                }
+            },
+            None => None,
         }
     } else {
         None
@@ -88,7 +91,7 @@ async fn run_command(args: Cli) -> Result<(), Box<dyn Error>> {
 
     let mut first = true;
     loop {
-        let body = haas.get(&path).await?;
+        let body = haas.get(&resolved.path).await?;
         let output = output::render(body, output_format, units.as_ref())?;
 
         if args.follow {
@@ -97,8 +100,8 @@ async fn run_command(args: Cli) -> Result<(), Box<dyn Error>> {
             }
             first = false;
             println!("{output}");
-            let _ = std::io::stdout().flush();
-            tokio::time::sleep(Duration::from_millis(args.interval_ms)).await;
+            std::io::stdout().flush()?;
+            tokio::time::sleep(Duration::from_millis(args.interval_ms.get())).await;
             continue;
         }
 
@@ -110,14 +113,10 @@ async fn run_command(args: Cli) -> Result<(), Box<dyn Error>> {
 }
 
 fn build_haas_client(args: &Cli) -> Result<HaasClient, Box<dyn Error>> {
-    if args.timeout_ms == 0 {
-        return Err("--timeout-ms must be greater than 0".into());
-    }
-
     let config = HaasClientConfig {
         ip: args.ip,
         port: args.port,
-        timeout: Duration::from_millis(args.timeout_ms),
+        timeout: Duration::from_millis(args.timeout_ms.get()),
         retry: RetryPolicy::new(args.retries, Duration::from_millis(args.retry_delay_ms)),
     };
 
@@ -132,20 +131,21 @@ fn normalize_path(raw: &str) -> String {
     }
 }
 
-async fn resolve_path(
-    args: &Cli,
-    command: Command,
-    haas: &HaasClient,
-) -> Result<(String, Option<String>), Box<dyn Error>> {
+struct ResolvedPath {
+    path: String,
+    device_name: Option<String>,
+}
+
+async fn resolve_path(args: &Cli, command: Command, haas: &HaasClient) -> Result<ResolvedPath, Box<dyn Error>> {
     if let Some(raw) = &args.path {
-        return Ok((normalize_path(raw), None));
+        return Ok(ResolvedPath {
+            path: normalize_path(raw),
+            device_name: None,
+        });
     }
 
-    let endpoint = match command {
-        Command::Probe => "probe",
-        Command::Current => "current",
-        Command::Sample => "sample",
-        Command::ListDevices => unreachable!("list-devices handled earlier"),
+    let Some(endpoint) = command.mtconnect_endpoint() else {
+        return Err("list-devices does not have an MTConnect endpoint".into());
     };
     let device = match &args.device {
         Some(device) => device.clone(),
@@ -163,5 +163,8 @@ async fn resolve_path(
         }
     };
 
-    Ok((format!("/{device}/{endpoint}"), Some(device)))
+    Ok(ResolvedPath {
+        path: format!("/{device}/{endpoint}"),
+        device_name: Some(device),
+    })
 }

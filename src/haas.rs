@@ -74,7 +74,7 @@ impl HaasClient {
                 Ok(body) => return Ok(body),
                 Err(err) if attempt < attempts && is_retryable_http_error(&err) => {
                     tokio::time::sleep(self.retry.delay_for(attempt)).await;
-                    attempt += 1;
+                    attempt = attempt.saturating_add(1);
                 }
                 Err(err) => return Err(RequestError::new(url, attempt, err)),
             }
@@ -88,10 +88,7 @@ impl HaasClient {
         Ok(devices.device_names())
     }
 
-    pub async fn fetch_units(&self, device_name: Option<&str>) -> Result<mtconnect::UnitsMap, Box<dyn Error>> {
-        let Some(device_name) = device_name else {
-            return Err("missing device name for probe lookup".into());
-        };
+    pub async fn fetch_units(&self, device_name: &str) -> Result<mtconnect::UnitsMap, Box<dyn Error>> {
         let path = format!("/{device_name}/probe");
         let body = self.get(&path).await?;
         let xml = String::from_utf8(body)?;
