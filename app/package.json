@@ -1,0 +1,48 @@
+{
+  "name": "haas-stats-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": "<24"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4174",
+    "build": "tsc -b --force && vite build",
+    "check": "tsc -b --force",
+    "lint": "eslint . && npm run lint:styles",
+    "lint:styles": "node ./check-style-layers.js",
+    "storybook": "storybook dev -p 6006 --host 127.0.0.1 --docs --no-open",
+    "build-storybook": "storybook build --docs",
+    "storybook:coverage": "node ./check-storybook-coverage.js",
+    "storybook:check": "npm run storybook:coverage && npm run build-storybook"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.2.4",
+    "lucide-react": "^0.564.0",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "tailwind-merge": "^3.5.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10",
+    "@storybook/addon-a11y": "^10.3.5",
+    "@storybook/addon-docs": "^10.3.5",
+    "@storybook/react-vite": "^10.3.5",
+    "@types/node": "^24.10.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.4",
+    "eslint": "^10.2.1",
+    "eslint-plugin-react-hooks": "canary",
+    "eslint-plugin-react-refresh": "^0.5.2",
+    "eslint-plugin-storybook": "^10.3.5",
+    "globals": "^17.5.0",
+    "postcss": "^8.5.10",
+    "tailwindcss": "^4.1.11",
+    "storybook": "^10.3.3",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.59.0",
+    "vite": "^7.2.4"
+  }
+}

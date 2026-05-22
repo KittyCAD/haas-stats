@@ -24,7 +24,7 @@
             "type": "string"
           },
           "timestamp": {
-            "type": "string"
+            "$ref": "#/components/schemas/Timestamp"
           }
         },
         "required": [
@@ -281,7 +281,7 @@
             "$ref": "#/components/schemas/Sequence"
           },
           "timestamp": {
-            "type": "string"
+            "$ref": "#/components/schemas/Timestamp"
           },
           "value": {
             "type": "string"
@@ -304,7 +304,7 @@
             "type": "integer"
           },
           "creation_time": {
-            "type": "string"
+            "$ref": "#/components/schemas/Timestamp"
           },
           "devices": {
             "items": {
@@ -345,6 +345,9 @@
           "version"
         ],
         "type": "object"
+      },
+      "Timestamp": {
+        "type": "string"
       }
     }
   },
@@ -359,7 +362,7 @@
   },
   "openapi": "3.0.3",
   "paths": {
-    "/": {
+    "/openapi.json": {
       "get": {
         "operationId": "get_schema",
         "responses": {

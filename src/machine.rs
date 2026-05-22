@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::mtconnect;
 
 #[derive(Debug, Serialize, Deserialize, Clone, JsonSchema, PartialEq, Eq)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
 pub struct MachineDevice {
     pub name: String,
     pub uuid: Option<String>,

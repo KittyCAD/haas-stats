@@ -9,11 +9,13 @@ use crate::{
     machine::MachineDevice,
     models::{MachineDevicesResponse, MachineStatusResponse, MachinesResponse, Pong},
     mtconnect,
-    server::context::Context,
+    server::{app, context::Context},
 };
 
 pub fn all_endpoints() -> impl Iterator<Item = dropshot::ApiEndpoint<Arc<Context>>> {
     [
+        app::app_get.into(),
+        app::assets_get.into(),
         get_schema.into(),
         ping.into(),
         machines_list.into(),
@@ -25,7 +27,7 @@ pub fn all_endpoints() -> impl Iterator<Item = dropshot::ApiEndpoint<Arc<Context
 
 #[endpoint {
     method = GET,
-    path = "/",
+    path = "/openapi.json",
     tags = ["meta"],
 }]
 pub async fn get_schema(rqctx: RequestContext<Arc<Context>>) -> Result<HttpResponseOk<serde_json::Value>, HttpError> {

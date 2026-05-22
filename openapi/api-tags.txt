@@ -6,6 +6,6 @@ machines_list                            /v1/machines
 
 API operations found with tag "meta"
 OPERATION ID                             URL PATH
-get_schema                               /
+get_schema                               /openapi.json
 ping                                     /ping
 

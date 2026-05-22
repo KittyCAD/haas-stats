@@ -19,6 +19,8 @@ FROM rust:bookworm AS cargo-build
 RUN apt-get update && apt-get install -y \
     build-essential \
     ca-certificates \
+    nodejs \
+    npm \
     pkg-config \
     --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*

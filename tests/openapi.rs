@@ -11,7 +11,7 @@ fn test_openapi() {
     let spec: OpenAPI = serde_json::from_value(schema).expect("schema should parse as OpenAPI");
 
     assert_eq!(spec.info.title, "Haas Stats API");
-    assert!(spec.paths.paths.contains_key("/"));
+    assert!(spec.paths.paths.contains_key("/openapi.json"));
     assert!(spec.paths.paths.contains_key("/ping"));
     assert!(spec.paths.paths.contains_key("/v1/machines"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/devices"));

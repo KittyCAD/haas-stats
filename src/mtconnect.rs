@@ -693,7 +693,6 @@ pub enum ConditionType {
 }
 
 #[derive(Debug, Clone, JsonSchema, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
 pub struct DataItemId(pub String);
 
 impl std::fmt::Display for DataItemId {
@@ -725,6 +724,7 @@ impl<'de> Deserialize<'de> for DataItemId {
 }
 
 #[derive(Debug, Clone, Copy, JsonSchema, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(type = "number"))]
 pub struct Sequence(pub u64);
 
 impl std::fmt::Display for Sequence {
@@ -745,7 +745,7 @@ impl<'de> Deserialize<'de> for Sequence {
 }
 
 #[derive(Debug, Clone, JsonSchema, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(type = "string"))]
 pub struct Timestamp(pub String);
 
 impl std::fmt::Display for Timestamp {
@@ -926,11 +926,14 @@ impl MtConnectErrorDocument {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
 pub struct StatusReport {
     pub creation_time: Timestamp,
     pub sender: String,
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub instance_id: u64,
     pub version: String,
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub buffer_size: u64,
     pub first_sequence: Sequence,
     pub last_sequence: Sequence,
@@ -978,6 +981,7 @@ impl StatusReport {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
 pub struct DeviceStatus {
     pub name: String,
     pub uuid: Option<String>,
@@ -990,6 +994,7 @@ pub struct DeviceStatus {
 }
 
 #[derive(Debug, JsonSchema, Serialize, Clone)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
 pub struct StatusField {
     pub label: String,
     pub data_item_id: String,
@@ -999,6 +1004,7 @@ pub struct StatusField {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
 pub struct AlarmStatus {
     pub alarm_number: u32,
     pub timestamp: Timestamp,

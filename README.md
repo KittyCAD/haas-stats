@@ -29,6 +29,8 @@ to use a different cache file.
 Run the local Dropshot server:
 
 ```bash
+just serve
+# or
 haas-stats --bind-address 127.0.0.1:8080
 ```
 

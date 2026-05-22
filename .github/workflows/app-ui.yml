@@ -1,0 +1,39 @@
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - app/**
+      - .github/workflows/app-ui.yml
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+name: app ui
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  appui:
+    name: app ui
+    runs-on: "runs-on=${{ github.run_id }}/runner=8cpu-linux-x64/image=ubuntu24-full-x64"
+    timeout-minutes: 60
+    steps:
+      - uses: runs-on/action@v2
+      - uses: actions/checkout@v6
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm --prefix app ci
+      - name: Typecheck
+        run: npm --prefix app run check
+      - name: Lint
+        run: npm --prefix app run lint
+      - name: Build app
+        run: npm --prefix app run build
+      - name: Check Storybook
+        run: npm --prefix app run storybook:check
