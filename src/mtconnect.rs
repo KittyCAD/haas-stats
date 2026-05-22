@@ -926,7 +926,7 @@ impl MtConnectErrorDocument {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct StatusReport {
     pub creation_time: Timestamp,
     pub sender: String,
@@ -981,7 +981,7 @@ impl StatusReport {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DeviceStatus {
     pub name: String,
     pub uuid: Option<String>,
@@ -994,7 +994,7 @@ pub struct DeviceStatus {
 }
 
 #[derive(Debug, JsonSchema, Serialize, Clone)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct StatusField {
     pub label: String,
     pub data_item_id: String,
@@ -1004,7 +1004,7 @@ pub struct StatusField {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct AlarmStatus {
     pub alarm_number: u32,
     pub timestamp: Timestamp,

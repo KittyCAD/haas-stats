@@ -1,6 +1,9 @@
 .cache
 .git
 .github
+app/dist
+app/node_modules
+app/storybook-static
 target
 *.sh
 LICENSE

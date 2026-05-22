@@ -6,19 +6,19 @@ use serde::Serialize;
 use crate::{machine::MachineDevice, mtconnect::StatusReport, scan::CachedMachine};
 
 #[derive(Debug, Clone, JsonSchema, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct Pong {
     pub message: String,
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachinesResponse {
     pub machines: Vec<CachedMachine>,
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineDevicesResponse {
     #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,
@@ -28,7 +28,7 @@ pub struct MachineDevicesResponse {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(export))]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineStatusResponse {
     #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,

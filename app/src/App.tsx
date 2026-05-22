@@ -2,10 +2,8 @@ import {
   Activity,
   AlertTriangle,
   Database,
-  FileJson,
   Gauge,
   Network,
-  RefreshCw,
   Server,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -26,6 +24,8 @@ import type { MachineDevicesResponse } from './api/generated/MachineDevicesRespo
 import type { MachineStatusResponse } from './api/generated/MachineStatusResponse'
 
 type AsyncState = 'idle' | 'loading' | 'ready' | 'error'
+const MACHINE_REFRESH_MS = 15_000
+const DETAIL_REFRESH_MS = 5_000
 
 export default function App() {
   const [machines, setMachines] = useState<CachedMachine[]>([])
@@ -81,13 +81,29 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    const id = window.setTimeout(() => void loadMachines(), 0)
-    return () => window.clearTimeout(id)
+    let intervalId: number | undefined
+    const timeoutId = window.setTimeout(() => {
+      void loadMachines()
+      intervalId = window.setInterval(() => void loadMachines(), MACHINE_REFRESH_MS)
+    }, 0)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+      if (intervalId) window.clearInterval(intervalId)
+    }
   }, [loadMachines])
 
   useEffect(() => {
-    const id = window.setTimeout(() => void loadDetail(selectedMachine), 0)
-    return () => window.clearTimeout(id)
+    let intervalId: number | undefined
+    const timeoutId = window.setTimeout(() => {
+      void loadDetail(selectedMachine)
+      intervalId = window.setInterval(() => void loadDetail(selectedMachine), DETAIL_REFRESH_MS)
+    }, 0)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+      if (intervalId) window.clearInterval(intervalId)
+    }
   }, [loadDetail, selectedMachine])
 
   const selectedDevice =
@@ -118,10 +134,6 @@ export default function App() {
             <AlertTriangle aria-hidden="true" className="size-4" />
             Alarms
           </Button>
-          <Button className="justify-start" href="/openapi.json" variant="ghost">
-            <FileJson aria-hidden="true" className="size-4" />
-            OpenAPI
-          </Button>
         </nav>
         <div className="mt-auto">
           <Badge tone={tone === 'alarm' ? 'danger' : tone === 'running' ? 'success' : 'info'}>
@@ -143,16 +155,6 @@ export default function App() {
             <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 dark:text-zinc-300">
               Cached discovery, live MTConnect status, and alarms from the local network.
             </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button href="/openapi.json" variant="secondary">
-              <FileJson aria-hidden="true" className="size-4" />
-              Schema
-            </Button>
-            <Button onClick={() => void loadMachines()} variant="primary">
-              <RefreshCw aria-hidden="true" className="size-4" />
-              Refresh
-            </Button>
           </div>
         </header>
 
