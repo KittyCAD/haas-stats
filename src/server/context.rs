@@ -1,20 +1,30 @@
-use std::{net::IpAddr, time::Duration};
+use std::{net::IpAddr, sync::Arc, time::Duration};
 
 use anyhow::{Context as _, Result};
 
 use crate::{
     config::ServiceConfig,
     haas::{HaasClient, HaasClientConfig, RetryPolicy},
+    server::discovery::MachineRegistry,
 };
 
 pub struct Context {
     pub config: ServiceConfig,
     pub schema: serde_json::Value,
+    pub machines: Arc<MachineRegistry>,
 }
 
 impl Context {
     pub fn new(config: ServiceConfig, schema: serde_json::Value) -> Self {
-        Self { config, schema }
+        Self {
+            config,
+            schema,
+            machines: Arc::new(MachineRegistry::from_disk_cache()),
+        }
+    }
+
+    pub fn start_auto_discovery(self: &Arc<Self>) {
+        self.machines.clone().start_auto_discovery(self.config.clone());
     }
 
     pub fn haas_client(&self, ip: IpAddr, port: Option<u16>) -> Result<HaasClient> {

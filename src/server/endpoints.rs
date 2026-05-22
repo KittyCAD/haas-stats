@@ -8,7 +8,7 @@ use crate::{
     error::HaasStatsError,
     machine::MachineDevice,
     models::{MachineDevicesResponse, MachineStatusResponse, MachinesResponse, Pong},
-    mtconnect, scan,
+    mtconnect,
     server::context::Context,
 };
 
@@ -49,9 +49,9 @@ pub async fn ping(_rqctx: RequestContext<Arc<Context>>) -> Result<HttpResponseOk
     tags = ["machines"],
 }]
 pub async fn machines_list(
-    _rqctx: RequestContext<Arc<Context>>,
+    rqctx: RequestContext<Arc<Context>>,
 ) -> Result<HttpResponseOk<MachinesResponse>, HttpError> {
-    let cache = scan::load_machine_cache().map_err(HaasStatsError::from)?;
+    let cache = rqctx.context().machines.snapshot().await;
     Ok(HttpResponseOk(MachinesResponse {
         machines: cache.machines,
     }))

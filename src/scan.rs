@@ -32,9 +32,9 @@ pub async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFor
     let target = ScanTarget::from_args(args, scan_args)?;
     let settings = ClientSettings::for_scan(args, scan_args);
     let found = scan_target(settings, &target, scan_args.concurrency.get()).await?;
-    let mut cache = load_machine_cache().unwrap_or_default();
+    let mut cache = MachineCache::load().unwrap_or_default();
     cache.merge(found.iter().map(CachedMachine::from_scan_machine));
-    if let Err(err) = save_machine_cache(&cache) {
+    if let Err(err) = cache.save() {
         eprintln!("Warning: failed to update Haas machine cache: {err:#}");
     }
 
@@ -46,6 +46,35 @@ pub async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFor
         cache_path: cache_path().ok().map(|path| path.display().to_string()),
     };
     write_scan_report(&report, report.human(), output_format, args.out.as_deref())
+}
+
+#[derive(Debug, Serialize, Clone)]
+pub struct DiscoveryReport {
+    pub network: String,
+    pub scanned: usize,
+    pub found: Vec<ScanMachine>,
+}
+
+pub async fn discover_network(
+    network: &str,
+    settings: ClientSettings,
+    concurrency: usize,
+    max_hosts: usize,
+) -> Result<DiscoveryReport> {
+    if concurrency == 0 {
+        bail!("scan concurrency must be greater than zero");
+    }
+    if max_hosts == 0 {
+        bail!("scan max hosts must be greater than zero");
+    }
+
+    let target = ScanTarget::from_label(network, max_hosts)?;
+    let found = scan_target(settings, &target, concurrency).await?;
+    Ok(DiscoveryReport {
+        network: target.label,
+        scanned: target.hosts.len(),
+        found,
+    })
 }
 
 async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency: usize) -> Result<Vec<ScanMachine>> {
@@ -102,14 +131,19 @@ impl ScanTarget {
         } else if let Some(IpAddr::V6(_)) = args.ip {
             bail!("scan only supports IPv4 targets");
         } else {
-            "192.168.1.0/24".to_string()
+            crate::config::DiscoveryConfig::default_network()
         };
+        Self::from_label(label, scan_args.max_hosts.get())
+    }
+
+    fn from_label(label: impl Into<String>, max_hosts: usize) -> Result<Self> {
+        let label = label.into();
         let hosts = parse_scan_hosts(&label)?;
-        if hosts.len() > scan_args.max_hosts.get() {
+        if hosts.len() > max_hosts {
             bail!(
                 "scan target {label} expands to {} hosts, above --max-hosts {}",
                 hosts.len(),
-                scan_args.max_hosts
+                max_hosts
             );
         }
         Ok(Self { label, hosts })
@@ -223,23 +257,41 @@ impl ScanReport {
 }
 
 #[derive(Debug, Serialize, Clone)]
-struct ScanMachine {
-    ip: Ipv4Addr,
-    port: u16,
-    endpoint: String,
-    sender: String,
-    version: String,
-    instance_id: u64,
-    devices: Vec<MachineDevice>,
+pub struct ScanMachine {
+    pub ip: Ipv4Addr,
+    pub port: u16,
+    pub endpoint: String,
+    pub sender: String,
+    pub version: String,
+    pub instance_id: u64,
+    pub devices: Vec<MachineDevice>,
 }
 
-#[derive(Debug, Serialize, Deserialize, Default, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, Default, Clone, JsonSchema)]
 pub struct MachineCache {
     pub machines: Vec<CachedMachine>,
 }
 
 impl MachineCache {
-    fn merge(&mut self, machines: impl IntoIterator<Item = CachedMachine>) {
+    pub fn load() -> Result<Self> {
+        let path = cache_path()?;
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let contents = fs::read_to_string(&path).with_context(|| format!("failed to read {}", path.display()))?;
+        serde_json::from_str(&contents).with_context(|| format!("failed to parse {}", path.display()))
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let path = cache_path()?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
+        }
+        let contents = serde_json::to_string_pretty(self).context("failed to serialize Haas machine cache")?;
+        fs::write(&path, contents).with_context(|| format!("failed to write {}", path.display()))
+    }
+
+    pub fn merge(&mut self, machines: impl IntoIterator<Item = CachedMachine>) {
         for machine in machines {
             if let Some(existing) = self
                 .machines
@@ -267,7 +319,7 @@ pub struct CachedMachine {
 }
 
 impl CachedMachine {
-    fn from_scan_machine(machine: &ScanMachine) -> Self {
+    pub fn from_scan_machine(machine: &ScanMachine) -> Self {
         Self {
             ip: machine.ip,
             port: machine.port,
@@ -286,24 +338,6 @@ impl CachedMachine {
             self.endpoint.clone()
         }
     }
-}
-
-pub fn load_machine_cache() -> Result<MachineCache> {
-    let path = cache_path()?;
-    if !path.exists() {
-        return Ok(MachineCache::default());
-    }
-    let contents = fs::read_to_string(&path).with_context(|| format!("failed to read {}", path.display()))?;
-    serde_json::from_str(&contents).with_context(|| format!("failed to parse {}", path.display()))
-}
-
-fn save_machine_cache(cache: &MachineCache) -> Result<()> {
-    let path = cache_path()?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
-    }
-    let contents = serde_json::to_string_pretty(cache).context("failed to serialize Haas machine cache")?;
-    fs::write(&path, contents).with_context(|| format!("failed to write {}", path.display()))
 }
 
 fn cache_path() -> Result<PathBuf> {

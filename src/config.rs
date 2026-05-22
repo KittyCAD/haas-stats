@@ -11,6 +11,8 @@ pub struct ServiceConfig {
     pub server: ServerConfig,
     #[serde(default)]
     pub haas: HaasConfig,
+    #[serde(default)]
+    pub discovery: DiscoveryConfig,
 }
 
 impl ServiceConfig {
@@ -50,6 +52,37 @@ impl ServiceConfig {
                 .parse()
                 .context("HAAS_RETRY_DELAY_MS must be milliseconds")?;
         }
+        if let Ok(enabled) = env::var("HAAS_DISCOVERY_ENABLED") {
+            self.discovery.enabled = parse_bool_env("HAAS_DISCOVERY_ENABLED", &enabled)?;
+        }
+        if let Ok(network) = env::var("HAAS_DISCOVERY_NETWORK") {
+            self.discovery.network = network;
+        }
+        if let Ok(refresh_interval_secs) = env::var("HAAS_DISCOVERY_REFRESH_INTERVAL_SECS") {
+            self.discovery.refresh_interval_secs = refresh_interval_secs
+                .parse()
+                .context("HAAS_DISCOVERY_REFRESH_INTERVAL_SECS must be seconds")?;
+        }
+        if let Ok(scan_timeout_ms) = env::var("HAAS_DISCOVERY_SCAN_TIMEOUT_MS") {
+            self.discovery.scan_timeout_ms = scan_timeout_ms
+                .parse()
+                .context("HAAS_DISCOVERY_SCAN_TIMEOUT_MS must be milliseconds")?;
+        }
+        if let Ok(scan_retries) = env::var("HAAS_DISCOVERY_SCAN_RETRIES") {
+            self.discovery.scan_retries = scan_retries
+                .parse()
+                .context("HAAS_DISCOVERY_SCAN_RETRIES must be an integer")?;
+        }
+        if let Ok(concurrency) = env::var("HAAS_DISCOVERY_CONCURRENCY") {
+            self.discovery.concurrency = concurrency
+                .parse()
+                .context("HAAS_DISCOVERY_CONCURRENCY must be an integer")?;
+        }
+        if let Ok(max_hosts) = env::var("HAAS_DISCOVERY_MAX_HOSTS") {
+            self.discovery.max_hosts = max_hosts
+                .parse()
+                .context("HAAS_DISCOVERY_MAX_HOSTS must be an integer")?;
+        }
         Ok(())
     }
 
@@ -67,9 +100,15 @@ impl ServiceConfig {
         if let Some(device) = &cli.device {
             self.haas.device = Some(device.clone());
         }
-        self.haas.timeout_ms = cli.timeout_ms.get();
-        self.haas.retries = cli.retries;
-        self.haas.retry_delay_ms = cli.retry_delay_ms;
+        if let Some(timeout_ms) = cli.timeout_ms {
+            self.haas.timeout_ms = timeout_ms.get();
+        }
+        if let Some(retries) = cli.retries {
+            self.haas.retries = retries;
+        }
+        if let Some(retry_delay_ms) = cli.retry_delay_ms {
+            self.haas.retry_delay_ms = retry_delay_ms;
+        }
         self
     }
 }
@@ -114,6 +153,44 @@ impl Default for HaasConfig {
     }
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct DiscoveryConfig {
+    #[serde(default = "default_discovery_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_discovery_network")]
+    pub network: String,
+    #[serde(default = "default_discovery_refresh_interval_secs")]
+    pub refresh_interval_secs: u64,
+    #[serde(default = "default_discovery_scan_timeout_ms")]
+    pub scan_timeout_ms: u64,
+    #[serde(default)]
+    pub scan_retries: u32,
+    #[serde(default = "default_discovery_concurrency")]
+    pub concurrency: usize,
+    #[serde(default = "default_discovery_max_hosts")]
+    pub max_hosts: usize,
+}
+
+impl Default for DiscoveryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_discovery_enabled(),
+            network: default_discovery_network(),
+            refresh_interval_secs: default_discovery_refresh_interval_secs(),
+            scan_timeout_ms: default_discovery_scan_timeout_ms(),
+            scan_retries: 0,
+            concurrency: default_discovery_concurrency(),
+            max_hosts: default_discovery_max_hosts(),
+        }
+    }
+}
+
+impl DiscoveryConfig {
+    pub fn default_network() -> String {
+        "192.168.1.0/24".to_string()
+    }
+}
+
 fn default_bind_address() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 8080))
 }
@@ -123,7 +200,7 @@ fn default_haas_port() -> u16 {
 }
 
 fn default_timeout_ms() -> u64 {
-    2_000
+    cli::DEFAULT_TIMEOUT_MS
 }
 
 fn default_retries() -> u32 {
@@ -132,6 +209,38 @@ fn default_retries() -> u32 {
 
 fn default_retry_delay_ms() -> u64 {
     cli::DEFAULT_RETRY_DELAY_MS
+}
+
+fn default_discovery_enabled() -> bool {
+    true
+}
+
+fn default_discovery_network() -> String {
+    DiscoveryConfig::default_network()
+}
+
+fn default_discovery_refresh_interval_secs() -> u64 {
+    300
+}
+
+fn default_discovery_scan_timeout_ms() -> u64 {
+    500
+}
+
+fn default_discovery_concurrency() -> usize {
+    64
+}
+
+fn default_discovery_max_hosts() -> usize {
+    1024
+}
+
+fn parse_bool_env(name: &str, raw: &str) -> Result<bool> {
+    match raw {
+        "1" | "true" | "TRUE" | "yes" | "YES" | "on" | "ON" => Ok(true),
+        "0" | "false" | "FALSE" | "no" | "NO" | "off" | "OFF" => Ok(false),
+        _ => anyhow::bail!("{name} must be a boolean"),
+    }
 }
 
 #[cfg(test)]
@@ -145,6 +254,9 @@ mod tests {
         assert_eq!(config.server.bind_address.to_string(), "127.0.0.1:8080");
         assert_eq!(config.haas.port, 8082);
         assert_eq!(config.haas.timeout_ms, 2_000);
+        assert!(config.discovery.enabled);
+        assert_eq!(config.discovery.network, "192.168.1.0/24");
+        assert_eq!(config.discovery.refresh_interval_secs, 300);
     }
 
     #[test]
@@ -154,5 +266,28 @@ mod tests {
         let config = ServiceConfig::default().with_bind_address(Some(bind_address));
 
         assert_eq!(config.server.bind_address, bind_address);
+    }
+
+    #[test]
+    fn toml_config_can_disable_or_tune_discovery() {
+        let config: ServiceConfig = toml::from_str(
+            r#"
+            [discovery]
+            enabled = false
+            network = "192.168.7.0/24"
+            refresh_interval_secs = 30
+            scan_timeout_ms = 250
+            concurrency = 16
+            max_hosts = 256
+            "#,
+        )
+        .expect("config should parse");
+
+        assert!(!config.discovery.enabled);
+        assert_eq!(config.discovery.network, "192.168.7.0/24");
+        assert_eq!(config.discovery.refresh_interval_secs, 30);
+        assert_eq!(config.discovery.scan_timeout_ms, 250);
+        assert_eq!(config.discovery.concurrency, 16);
+        assert_eq!(config.discovery.max_hosts, 256);
     }
 }

@@ -16,22 +16,31 @@ pub struct ClientSettings {
 }
 
 impl ClientSettings {
-    pub fn from_args(args: &Cli) -> Self {
+    pub fn new(port: u16, timeout: Duration, retries: u32, retry_delay: Duration) -> Self {
         Self {
-            port: args.haas_port(),
-            timeout: Duration::from_millis(args.timeout_ms.get()),
-            retries: args.retries,
-            retry_delay: Duration::from_millis(args.retry_delay_ms),
+            port,
+            timeout,
+            retries,
+            retry_delay,
         }
     }
 
+    pub fn from_args(args: &Cli) -> Self {
+        Self::new(
+            args.haas_port(),
+            Duration::from_millis(args.timeout_ms().get()),
+            args.retries(),
+            Duration::from_millis(args.retry_delay_ms()),
+        )
+    }
+
     pub fn for_scan(args: &Cli, scan_args: &ScanArgs) -> Self {
-        Self {
-            port: args.haas_port(),
-            timeout: Duration::from_millis(scan_args.scan_timeout_ms.get()),
-            retries: scan_args.scan_retries,
-            retry_delay: Duration::from_millis(args.retry_delay_ms),
-        }
+        Self::new(
+            args.haas_port(),
+            Duration::from_millis(scan_args.scan_timeout_ms.get()),
+            scan_args.scan_retries,
+            Duration::from_millis(args.retry_delay_ms()),
+        )
     }
 
     pub fn with_port(self, port: u16) -> Self {

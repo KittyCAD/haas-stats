@@ -9,10 +9,19 @@ use clap::{Args, Parser, Subcommand};
 pub const DEFAULT_RETRIES: u32 = 3;
 pub const DEFAULT_RETRY_DELAY_MS: u64 = 250;
 pub const DEFAULT_HAAS_PORT: u16 = 8082;
+pub const DEFAULT_TIMEOUT_MS: u64 = 2_000;
 
 #[derive(Parser, Debug)]
 #[command(name = "haas-stats", version, about = "Haas MTConnect utility")]
 pub struct Cli {
+    #[arg(short, long, value_hint = clap::ValueHint::FilePath)]
+    pub config: Option<PathBuf>,
+    #[arg(long, env = "HAAS_STATS_BIND_ADDRESS")]
+    pub bind_address: Option<SocketAddr>,
+    #[arg(long, value_hint = clap::ValueHint::FilePath)]
+    pub spec_file: Option<PathBuf>,
+    #[arg(long)]
+    pub dump_openapi_only: bool,
     #[arg(long, global = true, env = "HAAS_IP")]
     pub ip: Option<IpAddr>,
     #[arg(long, global = true, env = "HAAS_PORT")]
@@ -23,12 +32,12 @@ pub struct Cli {
     pub path: Option<String>,
     #[arg(long, global = true)]
     pub out: Option<PathBuf>,
-    #[arg(long, global = true, default_value = "2000")]
-    pub timeout_ms: NonZeroU64,
-    #[arg(long, global = true, default_value_t = DEFAULT_RETRIES)]
-    pub retries: u32,
-    #[arg(long, global = true, default_value_t = DEFAULT_RETRY_DELAY_MS)]
-    pub retry_delay_ms: u64,
+    #[arg(long, global = true)]
+    pub timeout_ms: Option<NonZeroU64>,
+    #[arg(long, global = true)]
+    pub retries: Option<u32>,
+    #[arg(long, global = true)]
+    pub retry_delay_ms: Option<u64>,
     #[arg(long, global = true, conflicts_with_all = ["xml", "human", "ndjson"])]
     pub json: bool,
     #[arg(long, global = true, conflicts_with_all = ["json", "human", "ndjson"])]
@@ -50,8 +59,6 @@ pub struct Cli {
 pub enum Command {
     ListDevices,
     Scan(ScanArgs),
-    Serve(ServerArgs),
-    Openapi,
     Doctor,
     Status,
     Probe,
@@ -91,27 +98,11 @@ pub struct ScanArgs {
     pub max_hosts: NonZeroUsize,
 }
 
-#[derive(Args, Debug, Clone, PartialEq, Eq)]
-pub struct ServerArgs {
-    #[arg(short, long, value_hint = clap::ValueHint::FilePath)]
-    pub config: Option<PathBuf>,
-    #[arg(long, env = "HAAS_STATS_BIND_ADDRESS")]
-    pub bind_address: Option<SocketAddr>,
-    #[arg(long, value_hint = clap::ValueHint::FilePath)]
-    pub spec_file: Option<PathBuf>,
-}
-
 impl Command {
-    pub fn default_command() -> Self {
-        Self::Current(StreamQueryArgs::default())
-    }
-
     pub fn mtconnect_endpoint(&self) -> Option<&'static str> {
         match self {
             Command::ListDevices => None,
             Command::Scan(_) => None,
-            Command::Serve(_) => None,
-            Command::Openapi => None,
             Command::Doctor => None,
             Command::Status => Some("current"),
             Command::Probe => Some("probe"),
@@ -132,6 +123,19 @@ impl Command {
 impl Cli {
     pub fn haas_port(&self) -> u16 {
         self.port.unwrap_or(DEFAULT_HAAS_PORT)
+    }
+
+    pub fn timeout_ms(&self) -> NonZeroU64 {
+        self.timeout_ms
+            .unwrap_or_else(|| NonZeroU64::new(DEFAULT_TIMEOUT_MS).expect("default timeout is non-zero"))
+    }
+
+    pub fn retries(&self) -> u32 {
+        self.retries.unwrap_or(DEFAULT_RETRIES)
+    }
+
+    pub fn retry_delay_ms(&self) -> u64 {
+        self.retry_delay_ms.unwrap_or(DEFAULT_RETRY_DELAY_MS)
     }
 }
 
@@ -188,36 +192,35 @@ mod tests {
     }
 
     #[test]
-    fn parses_serve_options() {
+    fn parses_server_options_without_subcommand() {
         let cli = Cli::try_parse_from([
             "haas-stats",
-            "serve",
             "--bind-address",
             "127.0.0.1:9000",
             "--spec-file",
             "openapi/api.json",
         ])
-        .expect("serve command should parse");
+        .expect("server options should parse");
 
-        let Some(Command::Serve(args)) = cli.command else {
-            panic!("expected serve command");
-        };
         assert_eq!(
-            args.bind_address.map(|addr| addr.to_string()).as_deref(),
+            cli.bind_address.map(|addr| addr.to_string()).as_deref(),
             Some("127.0.0.1:9000")
         );
         assert_eq!(
-            args.spec_file.as_deref(),
+            cli.spec_file.as_deref(),
             Some(std::path::Path::new("openapi/api.json"))
         );
+        assert!(cli.command.is_none());
     }
 
     #[test]
-    fn parses_openapi_command() {
-        let cli = Cli::try_parse_from(["haas-stats", "--out", "openapi/api.json", "openapi"])
-            .expect("openapi command should parse");
+    fn parses_dump_openapi_only_flag() {
+        let cli =
+            Cli::try_parse_from(["haas-stats", "--dump-openapi-only", "--spec-file", "openapi/api.json"])
+                .expect("OpenAPI dump flags should parse");
 
-        assert_eq!(cli.out.as_deref(), Some(std::path::Path::new("openapi/api.json")));
-        assert!(matches!(cli.command, Some(Command::Openapi)));
+        assert!(cli.dump_openapi_only);
+        assert_eq!(cli.spec_file.as_deref(), Some(std::path::Path::new("openapi/api.json")));
+        assert!(cli.command.is_none());
     }
 }

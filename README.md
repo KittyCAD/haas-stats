@@ -1,4 +1,4 @@
-# Haas Machine Stats CLI
+# Haas Machine Stats
 
 ## Machine setup
 
@@ -24,37 +24,12 @@ Discovered machines are cached at `$XDG_CACHE_HOME/haas-stats/machines.json`, or
 `$HOME/.cache/haas-stats/machines.json` when `XDG_CACHE_HOME` is not set. Set `HAAS_STATS_CACHE`
 to use a different cache file.
 
-## Run the tool
-
-```bash
-cargo run --release -- --ip 192.168.1.55 --port 8082 current
-```
-
-Note that some terminals on macOS will need `sudo` to access the local network.
-
-## Useful commands
-
-```bash
-haas-stats scan --network 192.168.1.0/24
-haas-stats scan --network 192.168.1.55
-haas-stats doctor
-haas-stats status
-haas-stats current --human
-haas-stats sample --from 30993 --count 100 --ndjson
-haas-stats sample --data-item rstat --count 10 --ndjson
-haas-stats current --mt-path "//DataItem[@id='rstat']" --human
-```
-
-Use `--ip` for a single machine. After `scan`, omit `--ip` to run commands against all cached
-machines. XML output still needs exactly one target, so pass `--ip` when multiple machines are
-cached.
-
-## Server
+## Run the server
 
 Run the local Dropshot server:
 
 ```bash
-haas-stats serve --bind-address 127.0.0.1:8080
+haas-stats --bind-address 127.0.0.1:8080
 ```
 
 Useful endpoints:
@@ -69,13 +44,49 @@ curl "http://127.0.0.1:8080/v1/machines/192.168.1.55/status?device=VF-3SSYT"
 Generate the OpenAPI schema:
 
 ```bash
-haas-stats openapi --out openapi/api.json
-haas-stats serve --spec-file openapi/api.json
+haas-stats --dump-openapi-only --spec-file openapi/api.json
+haas-stats --spec-file openapi/api.json
 ```
 
 The server reads `HAAS_STATS_BIND_ADDRESS`, `HAAS_PORT`, `HAAS_DEVICE`, `HAAS_TIMEOUT_MS`,
-`HAAS_RETRIES`, and `HAAS_RETRY_DELAY_MS`. You can also pass `serve --config config.toml` with
-`[server]` and `[haas]` sections.
+`HAAS_RETRIES`, and `HAAS_RETRY_DELAY_MS`. You can also pass `--config config.toml` with
+`[server]`, `[haas]`, and `[discovery]` sections.
+
+By default the server auto-discovers Haas machines on `192.168.1.0/24` at startup and refreshes the
+in-memory and on-disk machine cache every five minutes. Tune this with:
+
+```toml
+[discovery]
+enabled = true
+network = "192.168.1.0/24"
+refresh_interval_secs = 300
+scan_timeout_ms = 500
+scan_retries = 0
+concurrency = 64
+max_hosts = 1024
+```
+
+Environment overrides are also available: `HAAS_DISCOVERY_ENABLED`, `HAAS_DISCOVERY_NETWORK`,
+`HAAS_DISCOVERY_REFRESH_INTERVAL_SECS`, `HAAS_DISCOVERY_SCAN_TIMEOUT_MS`,
+`HAAS_DISCOVERY_SCAN_RETRIES`, `HAAS_DISCOVERY_CONCURRENCY`, and `HAAS_DISCOVERY_MAX_HOSTS`.
+
+## Useful commands
+
+```bash
+cargo run --release -- --ip 192.168.1.55 --port 8082 current
+haas-stats scan --network 192.168.1.0/24
+haas-stats scan --network 192.168.1.55
+haas-stats doctor
+haas-stats status
+haas-stats current --human
+haas-stats sample --from 30993 --count 100 --ndjson
+haas-stats sample --data-item rstat --count 10 --ndjson
+haas-stats current --mt-path "//DataItem[@id='rstat']" --human
+```
+
+Use `--ip` for a single machine. After `scan`, omit `--ip` to run commands against all cached
+machines. XML output still needs exactly one target, so pass `--ip` when multiple machines are
+cached.
 
 ## References
 

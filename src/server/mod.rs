@@ -1,4 +1,5 @@
 pub mod context;
+pub mod discovery;
 pub mod endpoints;
 
 use std::{fs::File, io::Write, path::Path, sync::Arc};
@@ -46,6 +47,7 @@ pub async fn create_server(
     }
 
     let context = Arc::new(Context::new(config.clone(), schema));
+    context.start_auto_discovery();
 
     let logger = ConfigLogging::StderrTerminal {
         level: ConfigLoggingLevel::Info,

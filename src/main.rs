@@ -3,19 +3,19 @@ use std::{fmt::Write as FmtWrite, io::Write, net::IpAddr, time::Duration};
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use haas_stats::{
-    cli::{Cli, Command, SampleArgs, ServerArgs, StreamQueryArgs},
+    cli::{Cli, Command, SampleArgs, StreamQueryArgs},
     client::ClientSettings,
     config::ServiceConfig,
     haas::{HaasClient, QueryParam},
     machine::MachineDevice,
     mtconnect, output,
     output::OutputFormat,
-    scan::{CachedMachine, MachineCache, load_machine_cache, run_scan},
+    scan::{CachedMachine, MachineCache, run_scan},
     server,
 };
 use serde::Serialize;
 
-#[tokio::main(flavor = "current_thread")]
+#[tokio::main]
 async fn main() {
     if let Err(err) = run().await {
         eprintln!("{err:#}");
@@ -29,44 +29,42 @@ async fn run() -> Result<()> {
 }
 
 async fn run_command(args: Cli) -> Result<()> {
-    let command = args.command.clone().unwrap_or_else(Command::default_command);
-    let output_format = match command {
-        Command::Scan(_) | Command::Doctor | Command::Status => OutputFormat::from_cli_or(&args, OutputFormat::Human),
-        _ => OutputFormat::from_cli(&args),
-    };
-
-    if let Command::Openapi = &command {
+    if args.dump_openapi_only {
         return run_openapi(&args).await;
     }
 
-    if let Command::Serve(server_args) = &command {
-        return run_server(&args, server_args).await;
+    match args.command.clone() {
+        Some(command) => run_tool_command(&args, command).await,
+        None => run_server(&args).await,
     }
+}
+
+async fn run_tool_command(args: &Cli, command: Command) -> Result<()> {
+    let output_format = match &command {
+        Command::Scan(_) | Command::Doctor | Command::Status => OutputFormat::from_cli_or(args, OutputFormat::Human),
+        _ => OutputFormat::from_cli(args),
+    };
 
     if let Command::Scan(scan_args) = &command {
-        return run_scan(&args, scan_args, output_format).await;
+        return run_scan(args, scan_args, output_format).await;
     }
 
     if args.ip.is_none() {
-        return run_cached_command(&args, &command, output_format).await;
+        return run_cached_command(args, &command, output_format).await;
     }
 
-    let haas = ClientSettings::from_args(&args).client(required_ip(&args)?)?;
+    let haas = ClientSettings::from_args(args).client(required_ip(args)?)?;
     match &command {
-        Command::ListDevices => run_list_devices(&args, &haas, output_format).await,
+        Command::ListDevices => run_list_devices(args, &haas, output_format).await,
         Command::Scan(_) => bail!("scan command reached single-machine dispatch unexpectedly"),
-        Command::Serve(_) => bail!("serve command reached single-machine dispatch unexpectedly"),
-        Command::Openapi => bail!("openapi command reached single-machine dispatch unexpectedly"),
-        Command::Doctor => run_doctor(&args, &haas, output_format).await,
-        Command::Status => run_status(&args, &haas, output_format).await,
-        Command::Probe | Command::Current(_) | Command::Sample(_) => {
-            run_mtconnect_request(&args, &haas, &command, output_format).await
-        }
+        Command::Doctor => run_doctor(args, &haas, output_format).await,
+        Command::Status => run_status(args, &haas, output_format).await,
+        Command::Probe | Command::Current(_) | Command::Sample(_) => run_mtconnect_request(args, &haas, &command, output_format).await,
     }
 }
 
 async fn run_cached_command(args: &Cli, command: &Command, output_format: OutputFormat) -> Result<()> {
-    let cache = load_machine_cache()?;
+    let cache = MachineCache::load()?;
     if cache.machines.is_empty() {
         bail!("no cached Haas machines; run `haas-stats scan --network <cidr>` or pass --ip");
     }
@@ -79,8 +77,6 @@ async fn run_cached_command(args: &Cli, command: &Command, output_format: Output
             run_cached_mtconnect_request(args, &cache, command, output_format).await
         }
         Command::Scan(_) => bail!("scan command reached cached dispatch unexpectedly"),
-        Command::Serve(_) => bail!("serve command reached cached dispatch unexpectedly"),
-        Command::Openapi => bail!("openapi command reached cached dispatch unexpectedly"),
     }
 }
 
@@ -88,13 +84,13 @@ async fn run_openapi(args: &Cli) -> Result<()> {
     let mut api = server::create_api_description()?;
     let schema = server::get_openapi(&mut api)?;
     let output = serde_json::to_string_pretty(&schema).context("failed to serialize OpenAPI schema")?;
-    output::write(&output, args.out.as_deref())
+    output::write(&output, args.spec_file.as_deref().or(args.out.as_deref()))
 }
 
-async fn run_server(cli: &Cli, args: &ServerArgs) -> Result<()> {
+async fn run_server(args: &Cli) -> Result<()> {
     let config = ServiceConfig::load(args.config.as_deref())?
         .with_bind_address(args.bind_address)
-        .with_cli_overrides(cli);
+        .with_cli_overrides(args);
     server::server(config, args.spec_file.as_deref()).await
 }
 
