@@ -28,7 +28,7 @@ impl ClientSettings {
     pub fn from_args(args: &Cli) -> Self {
         Self::new(
             args.haas_port(),
-            Duration::from_millis(args.timeout_ms().get()),
+            Duration::from_millis(args.timeout_ms()),
             args.retries(),
             Duration::from_millis(args.retry_delay_ms()),
         )

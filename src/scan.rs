@@ -131,7 +131,7 @@ impl ScanTarget {
         } else if let Some(IpAddr::V6(_)) = args.ip {
             bail!("scan only supports IPv4 targets");
         } else {
-            crate::config::DiscoveryConfig::default_network()
+            crate::config::DEFAULT_DISCOVERY_NETWORK.to_string()
         };
         Self::from_label(label, scan_args.max_hosts.get())
     }

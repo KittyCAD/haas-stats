@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli;
 
+pub const DEFAULT_DISCOVERY_NETWORK: &str = "192.168.1.0/24";
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ServiceConfig {
     #[serde(default)]
@@ -185,12 +187,6 @@ impl Default for DiscoveryConfig {
     }
 }
 
-impl DiscoveryConfig {
-    pub fn default_network() -> String {
-        "192.168.1.0/24".to_string()
-    }
-}
-
 fn default_bind_address() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 8080))
 }
@@ -216,7 +212,7 @@ fn default_discovery_enabled() -> bool {
 }
 
 fn default_discovery_network() -> String {
-    DiscoveryConfig::default_network()
+    DEFAULT_DISCOVERY_NETWORK.to_string()
 }
 
 fn default_discovery_refresh_interval_secs() -> u64 {

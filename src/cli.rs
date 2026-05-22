@@ -125,9 +125,8 @@ impl Cli {
         self.port.unwrap_or(DEFAULT_HAAS_PORT)
     }
 
-    pub fn timeout_ms(&self) -> NonZeroU64 {
-        self.timeout_ms
-            .unwrap_or_else(|| NonZeroU64::new(DEFAULT_TIMEOUT_MS).expect("default timeout is non-zero"))
+    pub fn timeout_ms(&self) -> u64 {
+        self.timeout_ms.map(NonZeroU64::get).unwrap_or(DEFAULT_TIMEOUT_MS)
     }
 
     pub fn retries(&self) -> u32 {
