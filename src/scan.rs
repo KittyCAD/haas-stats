@@ -2,13 +2,17 @@ use std::{
     collections::VecDeque,
     fmt::Write as FmtWrite,
     fs,
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     path::PathBuf,
 };
 
 use anyhow::{Context, Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+};
 
 use crate::{
     cli::{Cli, ScanArgs},
@@ -31,7 +35,8 @@ pub async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFor
 
     let target = ScanTarget::from_args(args, scan_args)?;
     let settings = ClientSettings::for_scan(args, scan_args);
-    let results = scan_target(settings, &target, scan_args.concurrency.get()).await?;
+    let diagnose_failures = target.hosts.len() == 1;
+    let results = scan_target(settings, &target, scan_args.concurrency.get(), diagnose_failures).await?;
     results.ensure_single_target_found(&target)?;
     let found = results.found;
     let mut cache = MachineCache::load().unwrap_or_default();
@@ -71,7 +76,7 @@ pub async fn discover_network(
     }
 
     let target = ScanTarget::from_label(network, max_hosts)?;
-    let found = scan_target(settings, &target, concurrency).await?.found;
+    let found = scan_target(settings, &target, concurrency, false).await?.found;
     Ok(DiscoveryReport {
         network: target.label,
         scanned: target.hosts.len(),
@@ -79,14 +84,19 @@ pub async fn discover_network(
     })
 }
 
-async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency: usize) -> Result<ScanResults> {
+async fn scan_target(
+    settings: ClientSettings,
+    target: &ScanTarget,
+    concurrency: usize,
+    diagnose_failures: bool,
+) -> Result<ScanResults> {
     let mut queue = VecDeque::from(target.hosts.clone());
     let mut tasks = tokio::task::JoinSet::new();
     for _ in 0..concurrency {
         let Some(ip) = queue.pop_front() else {
             break;
         };
-        tasks.spawn(scan_host(settings, ip));
+        tasks.spawn(scan_host(settings, ip, diagnose_failures));
     }
 
     let mut found = Vec::new();
@@ -105,7 +115,7 @@ async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency:
             }
         }
         if let Some(ip) = queue.pop_front() {
-            tasks.spawn(scan_host(settings, ip));
+            tasks.spawn(scan_host(settings, ip, diagnose_failures));
         }
     }
     found.sort_by_key(|machine| machine.ip);
@@ -113,16 +123,26 @@ async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency:
     Ok(ScanResults { found, failed })
 }
 
-async fn scan_host(settings: ClientSettings, ip: Ipv4Addr) -> ScanOutcome {
+async fn scan_host(settings: ClientSettings, ip: Ipv4Addr, diagnose_failure: bool) -> ScanOutcome {
     ScanOutcome {
         ip,
-        result: scan_host_inner(settings, ip).await,
+        result: scan_host_inner(settings, ip, diagnose_failure).await,
     }
 }
 
-async fn scan_host_inner(settings: ClientSettings, ip: Ipv4Addr) -> Result<ScanMachine> {
+async fn scan_host_inner(settings: ClientSettings, ip: Ipv4Addr, diagnose_failure: bool) -> Result<ScanMachine> {
     let haas = settings.client(IpAddr::V4(ip))?;
-    let body = haas.get("/").await?;
+    let body = match haas.get("/").await {
+        Ok(body) => body,
+        Err(err) => {
+            if diagnose_failure {
+                if let Some(diagnosis) = detect_mdc_on_mtconnect_port(settings, ip).await {
+                    bail!("{err}; {diagnosis}");
+                }
+            }
+            return Err(err.into());
+        }
+    };
     let xml =
         String::from_utf8(body).with_context(|| format!("MTConnect device list from {ip} was not valid UTF-8"))?;
     let devices =
@@ -136,6 +156,84 @@ async fn scan_host_inner(settings: ClientSettings, ip: Ipv4Addr) -> Result<ScanM
         instance_id: devices.header.instance_id,
         devices: devices.devices.devices.into_iter().map(MachineDevice::from).collect(),
     })
+}
+
+async fn detect_mdc_on_mtconnect_port(settings: ClientSettings, ip: Ipv4Addr) -> Option<String> {
+    let address = SocketAddr::new(IpAddr::V4(ip), settings.port());
+    let mut stream = tokio::time::timeout(settings.timeout(), TcpStream::connect(address))
+        .await
+        .ok()?
+        .ok()?;
+    tokio::time::timeout(settings.timeout(), stream.write_all(b"?Q100\r\n?Q101\r\n?Q102\r\n"))
+        .await
+        .ok()?
+        .ok()?;
+
+    let mut buffer = [0u8; 1024];
+    let count = tokio::time::timeout(settings.timeout(), stream.read(&mut buffer))
+        .await
+        .ok()?
+        .ok()?;
+    let response = std::str::from_utf8(&buffer[..count]).ok()?;
+    let probe = MdcProbe::parse(response)?;
+    Some(probe.diagnosis(settings.port()))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct MdcProbe {
+    serial_number: Option<String>,
+    software_version: Option<String>,
+    model: Option<String>,
+}
+
+impl MdcProbe {
+    fn parse(response: &str) -> Option<Self> {
+        let probe = Self {
+            serial_number: mdc_field(response, "SERIAL NUMBER"),
+            software_version: mdc_field(response, "SOFTWARE VERSION"),
+            model: mdc_field(response, "MODEL"),
+        };
+        if probe.serial_number.is_some() || probe.software_version.is_some() || probe.model.is_some() {
+            Some(probe)
+        } else {
+            None
+        }
+    }
+
+    fn diagnosis(&self, port: u16) -> String {
+        let mut details = Vec::new();
+        if let Some(model) = &self.model {
+            details.push(format!("model={model}"));
+        }
+        if let Some(serial_number) = &self.serial_number {
+            details.push(format!("serial={serial_number}"));
+        }
+        if let Some(software_version) = &self.software_version {
+            details.push(format!("software={software_version}"));
+        }
+        let detail = if details.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", details.join(" "))
+        };
+        format!(
+            "port {port} is serving Haas MDC Q commands{detail}, not MTConnect HTTP. MTConnect uses fixed port 8082; move Setting 143 Machine Data Collect to a different port such as 5051"
+        )
+    }
+}
+
+fn mdc_field(response: &str, label: &str) -> Option<String> {
+    for line in response.lines() {
+        let line = line.trim().trim_start_matches('>').trim();
+        let Some(value) = line.strip_prefix(label).and_then(|rest| rest.strip_prefix(',')) else {
+            continue;
+        };
+        let value = value.trim();
+        if !value.is_empty() {
+            return Some(value.to_string());
+        }
+    }
+    None
 }
 
 #[derive(Debug)]
@@ -522,6 +620,29 @@ mod tests {
         let err = parse_scan_hosts("192.168.1.12-10").expect_err("backward range should fail");
 
         assert!(err.to_string().contains("start must be <= end"));
+    }
+
+    #[test]
+    fn mdc_probe_parses_q_command_responses() {
+        let probe = MdcProbe::parse(
+            ">>SERIAL NUMBER, 1218497\r\n>>SOFTWARE VERSION, 100.25.001.1201\r\n>>MODEL, SMINIMILL\r\n>",
+        )
+        .expect("Q command response should identify MDC");
+
+        assert_eq!(
+            probe,
+            MdcProbe {
+                serial_number: Some("1218497".to_string()),
+                software_version: Some("100.25.001.1201".to_string()),
+                model: Some("SMINIMILL".to_string()),
+            }
+        );
+        assert!(probe.diagnosis(8082).contains("Setting 143 Machine Data Collect"));
+    }
+
+    #[test]
+    fn mdc_probe_ignores_unknown_responses() {
+        assert!(MdcProbe::parse("HTTP/1.1 200 OK\r\n\r\n").is_none());
     }
 
     #[test]

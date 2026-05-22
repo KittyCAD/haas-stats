@@ -51,6 +51,10 @@ impl ClientSettings {
         self.port
     }
 
+    pub fn timeout(self) -> Duration {
+        self.timeout
+    }
+
     pub fn client(self, ip: IpAddr) -> Result<HaasClient> {
         let config = HaasClientConfig::new(
             ip,
