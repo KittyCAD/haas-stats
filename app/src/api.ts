@@ -12,6 +12,42 @@ export class ApiError extends Error {
   }
 }
 
+function parseJsonBody(body: string): unknown | null {
+  try {
+    const parsed: unknown = JSON.parse(body)
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+}
+
+function stringField(value: unknown, field: string): string | null {
+  if (!isRecord(value)) return null
+
+  const fieldValue = value[field]
+  return typeof fieldValue === 'string' && fieldValue.trim() ? fieldValue : null
+}
+
+function responseErrorMessage(response: Response, body: string): string {
+  const status = `${response.status} ${response.statusText}`
+  const trimmedBody = body.trim()
+  if (!trimmedBody) return status
+
+  const parsedBody = parseJsonBody(trimmedBody)
+  const message = stringField(parsedBody, 'message')
+  if (!message) return `${status}: ${trimmedBody}`
+
+  const metadata = [stringField(parsedBody, 'error_code'), stringField(parsedBody, 'request_id')]
+    .filter((value): value is string => Boolean(value))
+    .join(', ')
+
+  return metadata ? `${status}: ${message} (${metadata})` : `${status}: ${message}`
+}
+
 async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
   headers.set('Accept', 'application/json')
@@ -22,8 +58,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   })
   if (!response.ok) {
     const body = await response.text()
-    const detail = body.trim() ? `: ${body}` : ''
-    throw new ApiError(`${response.status} ${response.statusText}${detail}`, response.status)
+    throw new ApiError(responseErrorMessage(response, body), response.status)
   }
   return (await response.json()) as T
 }

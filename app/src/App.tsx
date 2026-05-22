@@ -62,7 +62,7 @@ export default function App() {
       setMachinesState('ready')
     } catch (err) {
       setMachinesState('error')
-      setMachinesError(err instanceof Error ? err.message : String(err))
+      setMachinesError(errorMessage(err))
     }
   }, [])
 
@@ -76,7 +76,7 @@ export default function App() {
       setDiscoveryState('ready')
     } catch (err) {
       setDiscoveryState('error')
-      setDiscoveryError(err instanceof Error ? err.message : String(err))
+      setDiscoveryError(errorMessage(err))
     }
   }, [])
 
@@ -91,19 +91,41 @@ export default function App() {
 
     setDetailState('loading')
     setDetailError(null)
-    try {
-      const [liveDevices, liveStatus] = await Promise.all([
-        fetchMachineDevices(ip, machine?.port),
-        fetchMachineStatus(ip, machine?.devices[0]?.name, machine?.port),
-      ])
-      setDevices(liveDevices)
-      setStatus(liveStatus)
-      setDetailState('ready')
-    } catch (err) {
+
+    const cachedDevices: MachineDevicesResponse | null = machine
+      ? {
+          devices: machine.devices,
+          endpoint: machine.endpoint,
+          ip,
+          port: machine.port,
+        }
+      : null
+
+    const [liveDevices, liveStatus] = await Promise.allSettled([
+      fetchMachineDevices(ip, machine?.port),
+      fetchMachineStatus(ip, machine?.devices[0]?.name, machine?.port),
+    ])
+    const errors: string[] = []
+
+    if (liveDevices.status === 'fulfilled') {
+      setDevices(liveDevices.value)
+    } else {
+      setDevices(cachedDevices)
+      errors.push(`Device list unavailable: ${errorMessage(liveDevices.reason)}`)
+    }
+
+    if (liveStatus.status === 'fulfilled') {
+      setStatus(liveStatus.value)
+    } else {
       setStatus(null)
-      setDevices(null)
+      errors.push(`Live status unavailable: ${errorMessage(liveStatus.reason)}`)
+    }
+
+    if (errors.length > 0) {
       setDetailState('error')
-      setDetailError(err instanceof Error ? err.message : String(err))
+      setDetailError(errors.join(' / '))
+    } else {
+      setDetailState('ready')
     }
   }, [])
 
@@ -250,4 +272,8 @@ function shouldHandleNavigation(event: MouseEvent<HTMLAnchorElement>) {
     !event.shiftKey &&
     (!target || target === '_self')
   )
+}
+
+function errorMessage(err: unknown) {
+  return err instanceof Error ? err.message : String(err)
 }

@@ -1,4 +1,4 @@
-use dropshot::HttpError;
+use dropshot::{ErrorStatusCode, HttpError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum HaasStatsError {
@@ -36,9 +36,30 @@ impl From<HaasStatsError> for HttpError {
             HaasStatsError::Cache(_) | HaasStatsError::ParseMtConnect(_) | HaasStatsError::Utf8(_) => {
                 HttpError::for_internal_error(message)
             }
-            HaasStatsError::MachineUnavailable(_) => {
-                HttpError::for_unavail(Some("MachineUnavailable".to_string()), message)
-            }
+            HaasStatsError::MachineUnavailable(_) => HttpError {
+                status_code: ErrorStatusCode::SERVICE_UNAVAILABLE,
+                error_code: Some("MachineUnavailable".to_string()),
+                external_message: message.clone(),
+                internal_message: message,
+                headers: None,
+            },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn machine_unavailable_error_keeps_actionable_external_message() {
+        let error: HttpError = HaasStatsError::MachineUnavailable("tcp connect error: host is down".to_string()).into();
+
+        assert_eq!(error.status_code, ErrorStatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error.error_code.as_deref(), Some("MachineUnavailable"));
+        assert_eq!(
+            error.external_message,
+            "Haas machine unavailable: tcp connect error: host is down"
+        );
     }
 }
