@@ -429,10 +429,11 @@ async fn run_mtconnect_request(
             .get_with_query(&resolved.path, &query)
             .await
             .with_context(|| format!("failed to fetch MTConnect path {}", resolved.path))?;
-        if args.follow && command.is_sample() {
-            if let Some(next_sequence) = next_sequence_from_body(&body)? {
-                set_query_param(&mut query, "from", next_sequence.to_string());
-            }
+        if args.follow
+            && command.is_sample()
+            && let Some(next_sequence) = next_sequence_from_body(&body)?
+        {
+            set_query_param(&mut query, "from", next_sequence.to_string());
         }
         let output = output::render(body, output_format, units.as_ref())?;
 

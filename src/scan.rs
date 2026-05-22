@@ -250,8 +250,7 @@ impl MachineCache {
                 self.machines.push(machine);
             }
         }
-        self.machines
-            .sort_by(|left, right| (left.ip, left.port).cmp(&(right.ip, right.port)));
+        self.machines.sort_by_key(|machine| (machine.ip, machine.port));
     }
 }
 

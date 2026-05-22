@@ -1121,13 +1121,8 @@ fn status_field_from_stream_value(
     let mut rendered = format_data_value(value.value.as_ref(), style);
     if id == "aalarms" && rendered == "Unavailable" {
         rendered = "None".to_string();
-    } else if let Some(unit) = lookup_unit(units, &value.data_item_id) {
-        if matches!(value.value.as_ref(), Some(DataValue::Number(_))) {
-            let unit_label = unit_label(unit);
-            if !unit_label.is_empty() {
-                rendered = format!("{rendered} {unit_label}");
-            }
-        }
+    } else {
+        append_unit_label(&mut rendered, units, value);
     }
     Some((
         bucket,
@@ -1557,10 +1552,9 @@ fn build_status_line(device: &DeviceStream) -> Vec<String> {
     for component in &device.component_streams {
         if let Some(samples) = &component.samples {
             for item in &samples.items {
-                if let Some((_label, value, _)) = stream_data_parts(item) {
-                    if status_kind(item) == StatusKind::ActiveAxes && active_axes.is_none() {
-                        active_axes = Some(format_data_value(value.value.as_ref(), ValueStyle::Raw));
-                    }
+                if active_axes.is_none() && status_kind(item) == StatusKind::ActiveAxes {
+                    active_axes = stream_data_parts(item)
+                        .map(|(_, value, _)| format_data_value(value.value.as_ref(), ValueStyle::Raw));
                 }
             }
         }
@@ -1747,14 +1741,7 @@ fn stream_data_to_key_value(data: &StreamData, units: Option<&UnitsMap>) -> Opti
     let (label, value, style) = stream_data_parts(data)?;
     let label = format_label(label, value.name.as_deref(), &value.data_item_id, value.sub_type);
     let mut rendered = format_data_value(value.value.as_ref(), style);
-    if let Some(unit) = lookup_unit(units, &value.data_item_id) {
-        if matches!(value.value.as_ref(), Some(DataValue::Number(_))) {
-            let unit_label = unit_label(unit);
-            if !unit_label.is_empty() {
-                rendered = format!("{rendered} {unit_label}");
-            }
-        }
-    }
+    append_unit_label(&mut rendered, units, value);
     Some(KeyValueLine { label, value: rendered })
 }
 
@@ -1798,14 +1785,7 @@ fn stream_data_to_event_lines(data: &StreamData, units: Option<&UnitsMap>) -> Ve
             };
             let label = format_label(label, value.name.as_deref(), &value.data_item_id, value.sub_type);
             let mut rendered = format_data_value(value.value.as_ref(), style);
-            if let Some(unit) = lookup_unit(units, &value.data_item_id) {
-                if matches!(value.value.as_ref(), Some(DataValue::Number(_))) {
-                    let unit_label = unit_label(unit);
-                    if !unit_label.is_empty() {
-                        rendered = format!("{rendered} {unit_label}");
-                    }
-                }
-            }
+            append_unit_label(&mut rendered, units, value);
             vec![EventLine {
                 time: format_time(&value.timestamp),
                 label,
@@ -1817,6 +1797,19 @@ fn stream_data_to_event_lines(data: &StreamData, units: Option<&UnitsMap>) -> Ve
 
 fn lookup_unit(units: Option<&UnitsMap>, id: &DataItemId) -> Option<Unit> {
     units.and_then(|map| map.get(&id.0).copied())
+}
+
+fn append_unit_label(rendered: &mut String, units: Option<&UnitsMap>, value: &StreamValue) {
+    if !matches!(value.value.as_ref(), Some(DataValue::Number(_))) {
+        return;
+    }
+    let Some(unit) = lookup_unit(units, &value.data_item_id) else {
+        return;
+    };
+    let unit_label = unit_label(unit);
+    if !unit_label.is_empty() {
+        *rendered = format!("{rendered} {unit_label}");
+    }
 }
 
 fn unit_label(unit: Unit) -> &'static str {
