@@ -1,0 +1,461 @@
+use std::{
+    collections::VecDeque,
+    fmt::Write as FmtWrite,
+    fs,
+    net::{IpAddr, Ipv4Addr},
+    path::PathBuf,
+};
+
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    cli::{Cli, ScanArgs},
+    client::ClientSettings,
+    machine::MachineDevice,
+    mtconnect, output,
+    output::OutputFormat,
+};
+
+pub(crate) async fn run_scan(args: &Cli, scan_args: &ScanArgs, output_format: OutputFormat) -> Result<()> {
+    if output_format == OutputFormat::Xml {
+        bail!("--xml is not supported for scan");
+    }
+    if args.path.is_some() {
+        bail!("--path is not supported for scan");
+    }
+    if args.follow {
+        bail!("--follow is not supported for scan");
+    }
+
+    let target = ScanTarget::from_args(args, scan_args)?;
+    let settings = ClientSettings::for_scan(args, scan_args);
+    let found = scan_target(settings, &target, scan_args.concurrency.get()).await?;
+    let mut cache = load_machine_cache().unwrap_or_default();
+    cache.merge(found.iter().map(CachedMachine::from_scan_machine));
+    if let Err(err) = save_machine_cache(&cache) {
+        eprintln!("Warning: failed to update Haas machine cache: {err:#}");
+    }
+
+    let report = ScanReport {
+        network: target.label,
+        port: args.port,
+        scanned: target.hosts.len(),
+        found,
+        cache_path: cache_path().ok().map(|path| path.display().to_string()),
+    };
+    write_scan_report(&report, report.human(), output_format, args.out.as_deref())
+}
+
+async fn scan_target(settings: ClientSettings, target: &ScanTarget, concurrency: usize) -> Result<Vec<ScanMachine>> {
+    let mut queue = VecDeque::from(target.hosts.clone());
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..concurrency {
+        let Some(ip) = queue.pop_front() else {
+            break;
+        };
+        tasks.spawn(scan_host(settings, ip));
+    }
+
+    let mut found = Vec::new();
+    while let Some(result) = tasks.join_next().await {
+        if let Ok(Some(machine)) = result {
+            found.push(machine);
+        }
+        if let Some(ip) = queue.pop_front() {
+            tasks.spawn(scan_host(settings, ip));
+        }
+    }
+    found.sort_by_key(|machine| machine.ip);
+    Ok(found)
+}
+
+async fn scan_host(settings: ClientSettings, ip: Ipv4Addr) -> Option<ScanMachine> {
+    let haas = settings.client(IpAddr::V4(ip)).ok()?;
+    let body = haas.get("/").await.ok()?;
+    let xml = String::from_utf8(body).ok()?;
+    let devices = mtconnect::parse_devices(&xml).ok()?;
+    Some(ScanMachine {
+        ip,
+        port: settings.port(),
+        endpoint: format!("http://{}:{}", ip, settings.port()),
+        sender: devices.header.sender,
+        version: devices.header.version,
+        instance_id: devices.header.instance_id,
+        devices: devices.devices.devices.into_iter().map(MachineDevice::from).collect(),
+    })
+}
+
+#[derive(Debug)]
+struct ScanTarget {
+    label: String,
+    hosts: Vec<Ipv4Addr>,
+}
+
+impl ScanTarget {
+    fn from_args(args: &Cli, scan_args: &ScanArgs) -> Result<Self> {
+        let label = if let Some(network) = &scan_args.network {
+            network.clone()
+        } else if let Some(IpAddr::V4(ip)) = args.ip {
+            default_ipv4_network(ip)
+        } else if let Some(IpAddr::V6(_)) = args.ip {
+            bail!("scan only supports IPv4 targets");
+        } else {
+            "192.168.1.0/24".to_string()
+        };
+        let hosts = parse_scan_hosts(&label)?;
+        if hosts.len() > scan_args.max_hosts.get() {
+            bail!(
+                "scan target {label} expands to {} hosts, above --max-hosts {}",
+                hosts.len(),
+                scan_args.max_hosts
+            );
+        }
+        Ok(Self { label, hosts })
+    }
+}
+
+fn default_ipv4_network(ip: Ipv4Addr) -> String {
+    let octets = ip.octets();
+    format!("{}.{}.{}.0/24", octets[0], octets[1], octets[2])
+}
+
+fn parse_scan_hosts(raw: &str) -> Result<Vec<Ipv4Addr>> {
+    if let Some((base, prefix)) = raw.split_once('/') {
+        let base: Ipv4Addr = base
+            .parse()
+            .with_context(|| format!("invalid IPv4 network address {base}"))?;
+        let prefix: u32 = prefix
+            .parse()
+            .with_context(|| format!("invalid IPv4 prefix length {prefix}"))?;
+        return hosts_from_cidr(base, prefix);
+    }
+
+    if let Some((start, end)) = raw.split_once('-') {
+        let start: Ipv4Addr = start
+            .parse()
+            .with_context(|| format!("invalid IPv4 range start {start}"))?;
+        let end = parse_range_end(start, end)?;
+        return hosts_from_range(start, end);
+    }
+
+    let ip: Ipv4Addr = raw.parse().with_context(|| format!("invalid IPv4 scan target {raw}"))?;
+    Ok(vec![ip])
+}
+
+fn parse_range_end(start: Ipv4Addr, raw_end: &str) -> Result<Ipv4Addr> {
+    if raw_end.contains('.') {
+        return raw_end
+            .parse()
+            .with_context(|| format!("invalid IPv4 range end {raw_end}"));
+    }
+    let last_octet: u8 = raw_end
+        .parse()
+        .with_context(|| format!("invalid IPv4 range end octet {raw_end}"))?;
+    let [a, b, c, _] = start.octets();
+    Ok(Ipv4Addr::new(a, b, c, last_octet))
+}
+
+fn hosts_from_cidr(base: Ipv4Addr, prefix: u32) -> Result<Vec<Ipv4Addr>> {
+    if prefix > 32 {
+        bail!("IPv4 prefix length must be <= 32");
+    }
+    let host_count = 1u64 << (32 - prefix);
+    let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+    let network = u32::from(base) & mask;
+    let first = if host_count > 2 { network + 1 } else { network };
+    let last = if host_count > 2 {
+        network + host_count as u32 - 2
+    } else {
+        network + host_count as u32 - 1
+    };
+    Ok((first..=last).map(Ipv4Addr::from).collect())
+}
+
+fn hosts_from_range(start: Ipv4Addr, end: Ipv4Addr) -> Result<Vec<Ipv4Addr>> {
+    let start = u32::from(start);
+    let end = u32::from(end);
+    if start > end {
+        bail!("IPv4 range start must be <= end");
+    }
+    Ok((start..=end).map(Ipv4Addr::from).collect())
+}
+
+#[derive(Debug, Serialize)]
+struct ScanReport {
+    network: String,
+    port: u16,
+    scanned: usize,
+    found: Vec<ScanMachine>,
+    cache_path: Option<String>,
+}
+
+impl ScanReport {
+    fn human(&self) -> String {
+        let mut out = String::new();
+        let _ = writeln!(out, "Haas Scan");
+        let _ = writeln!(
+            out,
+            "Network: {}  Port: {}  Scanned: {}  Found: {}",
+            self.network,
+            self.port,
+            self.scanned,
+            self.found.len()
+        );
+        if let Some(cache_path) = &self.cache_path {
+            let _ = writeln!(out, "Cache: {cache_path}");
+        }
+        for machine in &self.found {
+            let _ = writeln!(out);
+            let _ = writeln!(out, "{}", machine.endpoint);
+            let _ = writeln!(
+                out,
+                "  Sender: {}  Version: {}  Instance: {}",
+                machine.sender, machine.version, machine.instance_id
+            );
+            for device in &machine.devices {
+                let _ = writeln!(out, "  {}", device.display_line());
+            }
+        }
+        out
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+struct ScanMachine {
+    ip: Ipv4Addr,
+    port: u16,
+    endpoint: String,
+    sender: String,
+    version: String,
+    instance_id: u64,
+    devices: Vec<MachineDevice>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Default)]
+pub(crate) struct MachineCache {
+    pub(crate) machines: Vec<CachedMachine>,
+}
+
+impl MachineCache {
+    fn merge(&mut self, machines: impl IntoIterator<Item = CachedMachine>) {
+        for machine in machines {
+            if let Some(existing) = self
+                .machines
+                .iter_mut()
+                .find(|existing| existing.ip == machine.ip && existing.port == machine.port)
+            {
+                *existing = machine;
+            } else {
+                self.machines.push(machine);
+            }
+        }
+        self.machines
+            .sort_by(|left, right| (left.ip, left.port).cmp(&(right.ip, right.port)));
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub(crate) struct CachedMachine {
+    pub(crate) ip: Ipv4Addr,
+    pub(crate) port: u16,
+    endpoint: String,
+    sender: String,
+    version: String,
+    instance_id: u64,
+    pub(crate) devices: Vec<MachineDevice>,
+}
+
+impl CachedMachine {
+    fn from_scan_machine(machine: &ScanMachine) -> Self {
+        Self {
+            ip: machine.ip,
+            port: machine.port,
+            endpoint: machine.endpoint.clone(),
+            sender: machine.sender.clone(),
+            version: machine.version.clone(),
+            instance_id: machine.instance_id,
+            devices: machine.devices.clone(),
+        }
+    }
+
+    pub(crate) fn endpoint(&self) -> String {
+        if self.endpoint.is_empty() {
+            format!("http://{}:{}", self.ip, self.port)
+        } else {
+            self.endpoint.clone()
+        }
+    }
+}
+
+pub(crate) fn load_machine_cache() -> Result<MachineCache> {
+    let path = cache_path()?;
+    if !path.exists() {
+        return Ok(MachineCache::default());
+    }
+    let contents = fs::read_to_string(&path).with_context(|| format!("failed to read {}", path.display()))?;
+    serde_json::from_str(&contents).with_context(|| format!("failed to parse {}", path.display()))
+}
+
+fn save_machine_cache(cache: &MachineCache) -> Result<()> {
+    let path = cache_path()?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("failed to create {}", parent.display()))?;
+    }
+    let contents = serde_json::to_string_pretty(cache).context("failed to serialize Haas machine cache")?;
+    fs::write(&path, contents).with_context(|| format!("failed to write {}", path.display()))
+}
+
+fn cache_path() -> Result<PathBuf> {
+    if let Some(path) = std::env::var_os("HAAS_STATS_CACHE") {
+        return Ok(PathBuf::from(path));
+    }
+    if let Some(path) = std::env::var_os("XDG_CACHE_HOME") {
+        return Ok(PathBuf::from(path).join("haas-stats").join("machines.json"));
+    }
+    let Some(home) = std::env::var_os("HOME") else {
+        bail!("HOME is not set; set HAAS_STATS_CACHE to choose a cache path");
+    };
+    Ok(PathBuf::from(home)
+        .join(".cache")
+        .join("haas-stats")
+        .join("machines.json"))
+}
+
+fn write_scan_report<T: Serialize>(
+    report: &T,
+    human: String,
+    output_format: OutputFormat,
+    out: Option<&std::path::Path>,
+) -> Result<()> {
+    let output = match output_format {
+        OutputFormat::Human => human,
+        OutputFormat::Json => {
+            serde_json::to_string_pretty(report).context("failed to serialize scan report as JSON")?
+        }
+        OutputFormat::Ndjson => {
+            let mut line = serde_json::to_string(report).context("failed to serialize scan report as NDJSON")?;
+            line.push('\n');
+            line
+        }
+        OutputFormat::Xml => bail!("--xml is not supported for scan"),
+    };
+    output::write(&output, out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ipv4(ip: &str) -> Ipv4Addr {
+        ip.parse().expect("test IP should parse")
+    }
+
+    fn machine(ip: &str, port: u16, device: &str) -> CachedMachine {
+        CachedMachine {
+            ip: ipv4(ip),
+            port,
+            endpoint: format!("http://{ip}:{port}"),
+            sender: "Haas".to_string(),
+            version: "2.0".to_string(),
+            instance_id: 1,
+            devices: vec![MachineDevice {
+                name: device.to_string(),
+                uuid: None,
+                model: None,
+                serial_number: None,
+                software_version: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn parses_single_ipv4_target() {
+        assert_eq!(
+            parse_scan_hosts("192.168.1.55").expect("single target"),
+            vec![ipv4("192.168.1.55")]
+        );
+    }
+
+    #[test]
+    fn parses_ipv4_range_with_short_end() {
+        assert_eq!(
+            parse_scan_hosts("192.168.1.10-12").expect("range target"),
+            vec![ipv4("192.168.1.10"), ipv4("192.168.1.11"), ipv4("192.168.1.12")]
+        );
+    }
+
+    #[test]
+    fn parses_ipv4_cidr_without_network_and_broadcast_for_normal_subnets() {
+        assert_eq!(
+            parse_scan_hosts("192.168.1.0/30").expect("cidr target"),
+            vec![ipv4("192.168.1.1"), ipv4("192.168.1.2")]
+        );
+    }
+
+    #[test]
+    fn keeps_all_addresses_for_point_to_point_cidr() {
+        assert_eq!(
+            parse_scan_hosts("192.168.1.0/31").expect("cidr target"),
+            vec![ipv4("192.168.1.0"), ipv4("192.168.1.1")]
+        );
+    }
+
+    #[test]
+    fn rejects_backward_ipv4_ranges() {
+        let err = parse_scan_hosts("192.168.1.12-10").expect_err("backward range should fail");
+
+        assert!(err.to_string().contains("start must be <= end"));
+    }
+
+    #[test]
+    fn merge_replaces_existing_machine_and_keeps_stable_order() {
+        let mut cache = MachineCache {
+            machines: vec![
+                machine("192.168.1.20", 8082, "OLD"),
+                machine("192.168.1.10", 8082, "VF-2"),
+            ],
+        };
+
+        cache.merge([
+            machine("192.168.1.20", 8082, "VF-3"),
+            machine("192.168.1.5", 8082, "VF-1"),
+        ]);
+
+        let devices = cache
+            .machines
+            .iter()
+            .map(|machine| (machine.ip.to_string(), machine.devices[0].name.clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            devices,
+            vec![
+                ("192.168.1.5".to_string(), "VF-1".to_string()),
+                ("192.168.1.10".to_string(), "VF-2".to_string()),
+                ("192.168.1.20".to_string(), "VF-3".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn cached_machine_endpoint_falls_back_when_old_cache_lacks_endpoint() {
+        let mut cached = machine("192.168.1.55", 8082, "VF-3");
+        cached.endpoint.clear();
+
+        assert_eq!(cached.endpoint(), "http://192.168.1.55:8082");
+    }
+
+    #[test]
+    fn machine_cache_round_trips_with_typed_ip_addresses() {
+        let cache = MachineCache {
+            machines: vec![machine("192.168.1.55", 8082, "VF-3SSYT")],
+        };
+
+        let json = serde_json::to_string(&cache).expect("cache should serialize");
+        assert!(json.contains("\"192.168.1.55\""));
+        let decoded: MachineCache = serde_json::from_str(&json).expect("cache should deserialize");
+
+        assert_eq!(decoded.machines[0].ip, ipv4("192.168.1.55"));
+        assert_eq!(decoded.machines[0].devices[0].name, "VF-3SSYT");
+    }
+}

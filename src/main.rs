@@ -1,9 +1,12 @@
 mod cli;
+mod client;
 mod haas;
+mod machine;
 mod mtconnect;
 mod output;
+mod scan;
 
-use std::{fmt::Write as FmtWrite, io::Write, time::Duration};
+use std::{fmt::Write as FmtWrite, io::Write, net::IpAddr, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
@@ -11,8 +14,11 @@ use serde::Serialize;
 
 use crate::{
     cli::{Cli, Command, SampleArgs, StreamQueryArgs},
-    haas::{HaasClient, HaasClientConfig, QueryParam, RetryPolicy},
+    client::ClientSettings,
+    haas::{HaasClient, QueryParam},
+    machine::MachineDevice,
     output::OutputFormat,
+    scan::{CachedMachine, MachineCache, load_machine_cache, run_scan},
 };
 
 #[tokio::main(flavor = "current_thread")]
@@ -29,21 +35,272 @@ async fn run() -> Result<()> {
 }
 
 async fn run_command(args: Cli) -> Result<()> {
-    let haas = build_haas_client(&args)?;
     let command = args.command.clone().unwrap_or_else(Command::default_command);
     let output_format = match command {
-        Command::Doctor | Command::Status => OutputFormat::from_cli_or(&args, OutputFormat::Human),
+        Command::Scan(_) | Command::Doctor | Command::Status => OutputFormat::from_cli_or(&args, OutputFormat::Human),
         _ => OutputFormat::from_cli(&args),
     };
 
+    if let Command::Scan(scan_args) = &command {
+        return run_scan(&args, scan_args, output_format).await;
+    }
+
+    if args.ip.is_none() {
+        return run_cached_command(&args, &command, output_format).await;
+    }
+
+    let haas = ClientSettings::from_args(&args).client(required_ip(&args)?)?;
     match &command {
         Command::ListDevices => run_list_devices(&args, &haas, output_format).await,
+        Command::Scan(_) => bail!("scan command reached single-machine dispatch unexpectedly"),
         Command::Doctor => run_doctor(&args, &haas, output_format).await,
         Command::Status => run_status(&args, &haas, output_format).await,
         Command::Probe | Command::Current(_) | Command::Sample(_) => {
             run_mtconnect_request(&args, &haas, &command, output_format).await
         }
     }
+}
+
+async fn run_cached_command(args: &Cli, command: &Command, output_format: OutputFormat) -> Result<()> {
+    let cache = load_machine_cache()?;
+    if cache.machines.is_empty() {
+        bail!("no cached Haas machines; run `haas-stats scan --network <cidr>` or pass --ip");
+    }
+
+    match command {
+        Command::ListDevices => run_cached_list_devices(args, &cache, output_format),
+        Command::Doctor => run_cached_doctor(args, &cache, output_format).await,
+        Command::Status => run_cached_status(args, &cache, output_format).await,
+        Command::Probe | Command::Current(_) | Command::Sample(_) => {
+            run_cached_mtconnect_request(args, &cache, command, output_format).await
+        }
+        Command::Scan(_) => bail!("scan command reached cached dispatch unexpectedly"),
+    }
+}
+
+fn run_cached_list_devices(args: &Cli, cache: &MachineCache, output_format: OutputFormat) -> Result<()> {
+    if output_format == OutputFormat::Xml {
+        bail!("--xml is not supported for cached list-devices");
+    }
+    let reports = cache
+        .machines
+        .iter()
+        .map(|machine| KnownReport {
+            ip: machine.ip.to_string(),
+            port: machine.port,
+            endpoint: machine.endpoint(),
+            device: None,
+            data: machine.devices.clone(),
+        })
+        .collect::<Vec<_>>();
+    let mut human = String::new();
+    for machine in &cache.machines {
+        let _ = writeln!(human, "{}", machine.endpoint());
+        for device in &machine.devices {
+            let _ = writeln!(human, "  {}", device.display_line());
+        }
+        let _ = writeln!(human);
+    }
+    write_known_reports(&reports, human, output_format, args.out.as_deref())
+}
+
+async fn run_cached_doctor(args: &Cli, cache: &MachineCache, output_format: OutputFormat) -> Result<()> {
+    if output_format == OutputFormat::Xml {
+        bail!("--xml is not supported for cached doctor");
+    }
+    let mut reports = Vec::new();
+    let mut human = String::new();
+    for machine in &cache.machines {
+        let haas = ClientSettings::from_args(args)
+            .with_port(machine.port)
+            .client(IpAddr::V4(machine.ip))?;
+        let report = doctor_report(args, &haas).await;
+        let _ = writeln!(human, "{}", machine.endpoint());
+        human.push_str(&report.human());
+        if !human.ends_with('\n') {
+            human.push('\n');
+        }
+        human.push('\n');
+        reports.push(KnownReport {
+            ip: machine.ip.to_string(),
+            port: machine.port,
+            endpoint: machine.endpoint(),
+            device: report.selected_device.clone(),
+            data: report,
+        });
+    }
+    write_known_reports(&reports, human, output_format, args.out.as_deref())
+}
+
+async fn run_cached_status(args: &Cli, cache: &MachineCache, output_format: OutputFormat) -> Result<()> {
+    if output_format == OutputFormat::Xml {
+        bail!("--xml is not supported for cached status");
+    }
+    let mut reports = Vec::new();
+    let mut human = String::new();
+    for machine in &cache.machines {
+        let (report, device) = fetch_cached_status(args, machine).await?;
+        let _ = writeln!(human, "{}", machine.endpoint());
+        human.push_str(&report.human());
+        if !human.ends_with('\n') {
+            human.push('\n');
+        }
+        human.push('\n');
+        reports.push(KnownReport {
+            ip: machine.ip.to_string(),
+            port: machine.port,
+            endpoint: machine.endpoint(),
+            device,
+            data: report,
+        });
+    }
+    write_known_reports(&reports, human, output_format, args.out.as_deref())
+}
+
+async fn fetch_cached_status(args: &Cli, machine: &CachedMachine) -> Result<(mtconnect::StatusReport, Option<String>)> {
+    let device = cached_device_name(args, machine);
+    let path = match &device {
+        Some(device) => format!("/{device}/current"),
+        None => "/current".to_string(),
+    };
+    let haas = ClientSettings::from_args(args)
+        .with_port(machine.port)
+        .client(IpAddr::V4(machine.ip))?;
+    let units = match device.as_deref() {
+        Some(device_name) => haas.fetch_units(device_name).await.ok(),
+        None => None,
+    };
+    let body = haas
+        .get(&path)
+        .await
+        .with_context(|| format!("failed to fetch MTConnect path {} from {}", path, machine.endpoint()))?;
+    let xml = String::from_utf8(body).context("MTConnect cached status response was not valid UTF-8")?;
+    let streams = mtconnect::parse_streams(&xml).context("failed to parse cached MTConnect status response")?;
+    Ok((mtconnect::status_report(&streams, units.as_ref()), device))
+}
+
+async fn run_cached_mtconnect_request(
+    args: &Cli,
+    cache: &MachineCache,
+    command: &Command,
+    output_format: OutputFormat,
+) -> Result<()> {
+    if output_format == OutputFormat::Xml {
+        if cache.machines.len() != 1 {
+            bail!("--xml with cached machines requires exactly one cached machine or explicit --ip");
+        }
+        let machine = &cache.machines[0];
+        let (body, _) = fetch_cached_mtconnect(args, machine, command).await?;
+        let xml = String::from_utf8(body).context("MTConnect cached response was not valid UTF-8")?;
+        return output::write(&xml, args.out.as_deref());
+    }
+
+    let mut reports = Vec::new();
+    let mut human = String::new();
+    for machine in &cache.machines {
+        let (body, device) = fetch_cached_mtconnect(args, machine, command).await?;
+        let xml = String::from_utf8(body).context("MTConnect cached response was not valid UTF-8")?;
+        let parsed = mtconnect::parse_any(&xml).context("failed to parse cached MTConnect response")?;
+        let units = if output_format == OutputFormat::Human && !command.is_probe() {
+            match device.as_deref() {
+                Some(device_name) => {
+                    let haas = ClientSettings::from_args(args)
+                        .with_port(machine.port)
+                        .client(IpAddr::V4(machine.ip))?;
+                    haas.fetch_units(device_name).await.ok()
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
+        let _ = writeln!(human, "{}", machine.endpoint());
+        human.push_str(&parsed.human(units.as_ref()));
+        if !human.ends_with('\n') {
+            human.push('\n');
+        }
+        human.push('\n');
+        reports.push(KnownReport {
+            ip: machine.ip.to_string(),
+            port: machine.port,
+            endpoint: machine.endpoint(),
+            device,
+            data: parsed,
+        });
+    }
+
+    write_known_reports(&reports, human, output_format, args.out.as_deref())
+}
+
+async fn fetch_cached_mtconnect(
+    args: &Cli,
+    machine: &CachedMachine,
+    command: &Command,
+) -> Result<(Vec<u8>, Option<String>)> {
+    let haas = ClientSettings::from_args(args)
+        .with_port(machine.port)
+        .client(IpAddr::V4(machine.ip))?;
+    let device = cached_device_name(args, machine);
+    let path = if let Some(raw) = &args.path {
+        normalize_path(raw)
+    } else {
+        let Some(endpoint) = command.mtconnect_endpoint() else {
+            bail!("command does not have an MTConnect endpoint");
+        };
+        match &device {
+            Some(device) => format!("/{device}/{endpoint}"),
+            None => format!("/{endpoint}"),
+        }
+    };
+    let query = query_params(command);
+    if args.path.is_some() && !query.is_empty() {
+        bail!("--path cannot be combined with MTConnect query flags; include the query in --path");
+    }
+    let body = haas
+        .get_with_query(&path, &query)
+        .await
+        .with_context(|| format!("failed to fetch MTConnect path {} from {}", path, machine.endpoint()))?;
+    Ok((body, device))
+}
+
+fn cached_device_name(args: &Cli, machine: &CachedMachine) -> Option<String> {
+    args.device.clone().or_else(|| match machine.devices.as_slice() {
+        [device] => Some(device.name.clone()),
+        _ => None,
+    })
+}
+
+fn write_known_reports<T: Serialize>(
+    reports: &[KnownReport<T>],
+    human: String,
+    output_format: OutputFormat,
+    out: Option<&std::path::Path>,
+) -> Result<()> {
+    let output = match output_format {
+        OutputFormat::Human => human,
+        OutputFormat::Json => {
+            serde_json::to_string_pretty(reports).context("failed to serialize cached reports as JSON")?
+        }
+        OutputFormat::Ndjson => {
+            let mut out = String::new();
+            for report in reports {
+                out.push_str(&serde_json::to_string(report).context("failed to serialize cached report as NDJSON")?);
+                out.push('\n');
+            }
+            out
+        }
+        OutputFormat::Xml => bail!("--xml is not supported for cached multi-machine output"),
+    };
+    output::write(&output, out)
+}
+
+#[derive(Debug, Serialize)]
+struct KnownReport<T> {
+    ip: String,
+    port: u16,
+    endpoint: String,
+    device: Option<String>,
+    data: T,
 }
 
 async fn run_list_devices(args: &Cli, haas: &HaasClient, output_format: OutputFormat) -> Result<()> {
@@ -200,15 +457,11 @@ async fn run_mtconnect_request(
     Ok(())
 }
 
-fn build_haas_client(args: &Cli) -> Result<HaasClient> {
-    let config = HaasClientConfig {
-        ip: args.ip,
-        port: args.port,
-        timeout: Duration::from_millis(args.timeout_ms.get()),
-        retry: RetryPolicy::new(args.retries, Duration::from_millis(args.retry_delay_ms)),
+fn required_ip(args: &Cli) -> Result<IpAddr> {
+    let Some(ip) = args.ip else {
+        bail!("pass --ip, set HAAS_IP, or run scan first to use cached machines");
     };
-
-    HaasClient::new(config).context("failed to configure Haas HTTP client")
+    Ok(ip)
 }
 
 fn normalize_path(raw: &str) -> String {
@@ -379,7 +632,7 @@ struct DoctorReport {
     endpoint: String,
     mtconnect_port: u16,
     selected_device: Option<String>,
-    devices: Vec<DoctorDevice>,
+    devices: Vec<MachineDevice>,
     checks: Vec<DoctorCheck>,
     warnings: Vec<String>,
 }
@@ -401,17 +654,7 @@ impl DoctorReport {
             let _ = writeln!(out);
             let _ = writeln!(out, "Devices");
             for device in &self.devices {
-                let mut detail = device.name.clone();
-                if let Some(model) = &device.model {
-                    detail.push_str(&format!(" model={model}"));
-                }
-                if let Some(serial) = &device.serial_number {
-                    detail.push_str(&format!(" serial={serial}"));
-                }
-                if let Some(version) = &device.software_version {
-                    detail.push_str(&format!(" software={version}"));
-                }
-                let _ = writeln!(out, "  {detail}");
+                let _ = writeln!(out, "  {}", device.display_line());
             }
         }
         if !self.warnings.is_empty() {
@@ -430,15 +673,6 @@ struct DoctorCheck {
     name: &'static str,
     ok: bool,
     detail: String,
-}
-
-#[derive(Debug, Serialize)]
-struct DoctorDevice {
-    name: String,
-    uuid: Option<String>,
-    model: Option<String>,
-    serial_number: Option<String>,
-    software_version: Option<String>,
 }
 
 async fn doctor_report(args: &Cli, haas: &HaasClient) -> DoctorReport {
@@ -467,23 +701,7 @@ async fn doctor_report(args: &Cli, haas: &HaasClient) -> DoctorReport {
                         ok: true,
                         detail: format!("discovered {} device(s)", names.len()),
                     });
-                    report.devices = devices
-                        .devices
-                        .devices
-                        .into_iter()
-                        .map(|device| {
-                            let description = device.description;
-                            DoctorDevice {
-                                name: device.name,
-                                uuid: device.uuid,
-                                model: description.as_ref().and_then(|description| description.model.clone()),
-                                serial_number: description
-                                    .as_ref()
-                                    .and_then(|description| description.serial_number.clone()),
-                                software_version: description.and_then(|description| description.software_version),
-                            }
-                        })
-                        .collect();
+                    report.devices = devices.devices.devices.into_iter().map(MachineDevice::from).collect();
                     if report.selected_device.is_none() && report.devices.len() == 1 {
                         report.selected_device = Some(report.devices[0].name.clone());
                     }
@@ -552,4 +770,61 @@ async fn doctor_report(args: &Cli, haas: &HaasClient) -> DoctorReport {
     }
 
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use super::*;
+
+    #[test]
+    fn normalizes_relative_paths() {
+        assert_eq!(normalize_path("VF-3SSYT/current"), "/VF-3SSYT/current");
+        assert_eq!(normalize_path("/VF-3SSYT/current"), "/VF-3SSYT/current");
+    }
+
+    #[test]
+    fn builds_data_item_xpath_for_common_ids() {
+        assert_eq!(data_item_xpath("rstat"), "//DataItem[@id=\"rstat\"]");
+        assert_eq!(data_item_xpath("foo'bar"), "//DataItem[@id=\"foo'bar\"]");
+        assert_eq!(data_item_xpath("foo\"bar"), "//DataItem[@id='foo\"bar']");
+    }
+
+    #[test]
+    fn builds_current_query_params_from_data_item() {
+        let params = query_params(&Command::Current(StreamQueryArgs {
+            mt_path: None,
+            data_item: Some("rstat".to_string()),
+        }));
+
+        assert_eq!(params.len(), 1);
+        assert_eq!(params[0].name(), "path");
+        assert_eq!(params[0].value(), "//DataItem[@id=\"rstat\"]");
+    }
+
+    #[test]
+    fn builds_sample_query_params_with_sequence_and_count() {
+        let params = query_params(&Command::Sample(SampleArgs {
+            query: StreamQueryArgs {
+                mt_path: Some("//DataItem[@type='EXECUTION']".to_string()),
+                data_item: None,
+            },
+            from: Some(30993),
+            count: NonZeroU64::new(100),
+        }));
+
+        let actual = params
+            .iter()
+            .map(|param| (param.name(), param.value()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual,
+            vec![
+                ("path", "//DataItem[@type='EXECUTION']"),
+                ("from", "30993"),
+                ("count", "100")
+            ]
+        );
+    }
 }

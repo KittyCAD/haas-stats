@@ -12,8 +12,8 @@ pub const DEFAULT_RETRY_DELAY_MS: u64 = 250;
 #[derive(Parser, Debug)]
 #[command(name = "haas-stats", version, about = "Haas MTConnect utility")]
 pub struct Cli {
-    #[arg(long, global = true, env = "HAAS_IP", default_value = "192.168.1.246")]
-    pub ip: IpAddr,
+    #[arg(long, global = true, env = "HAAS_IP")]
+    pub ip: Option<IpAddr>,
     #[arg(long, global = true, env = "HAAS_PORT", default_value_t = 8082)]
     pub port: u16,
     #[arg(long, global = true, env = "HAAS_DEVICE")]
@@ -111,5 +111,58 @@ impl Command {
 
     pub fn is_sample(&self) -> bool {
         matches!(self, Command::Sample(_))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ip_is_optional_so_cache_can_be_used() {
+        let cli = Cli::try_parse_from(["haas-stats", "status"]).expect("status command should parse");
+
+        assert!(cli.ip.is_none());
+        assert!(matches!(cli.command, Some(Command::Status)));
+    }
+
+    #[test]
+    fn parses_scan_network_and_limits() {
+        let cli = Cli::try_parse_from([
+            "haas-stats",
+            "scan",
+            "--network",
+            "192.168.1.0/24",
+            "--scan-timeout-ms",
+            "250",
+            "--concurrency",
+            "16",
+            "--max-hosts",
+            "256",
+        ])
+        .expect("scan command should parse");
+
+        let Some(Command::Scan(scan)) = cli.command else {
+            panic!("expected scan command");
+        };
+        assert_eq!(scan.network.as_deref(), Some("192.168.1.0/24"));
+        assert_eq!(scan.scan_timeout_ms.get(), 250);
+        assert_eq!(scan.concurrency.get(), 16);
+        assert_eq!(scan.max_hosts.get(), 256);
+    }
+
+    #[test]
+    fn data_item_and_mt_path_conflict() {
+        let err = Cli::try_parse_from([
+            "haas-stats",
+            "current",
+            "--mt-path",
+            "//DataItem[@type='EXECUTION']",
+            "--data-item",
+            "rstat",
+        ])
+        .expect_err("mutually exclusive query flags should fail");
+
+        assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 }

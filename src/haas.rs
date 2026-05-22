@@ -24,6 +24,17 @@ pub struct HaasClientConfig {
     pub retry: RetryPolicy,
 }
 
+impl HaasClientConfig {
+    pub fn new(ip: IpAddr, port: u16, timeout: Duration, retry: RetryPolicy) -> Self {
+        Self {
+            ip,
+            port,
+            timeout,
+            retry,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct RetryPolicy {
     retries: u32,

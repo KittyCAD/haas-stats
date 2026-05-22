@@ -1,0 +1,37 @@
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "**.rs"
+      - "**.toml"
+      - Cargo.lock
+      - .github/workflows/cargo-test.yml
+      - rust-toolchain
+      - rust-toolchain.toml
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+name: cargo test
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  cargotest:
+    name: cargo test
+    runs-on: "runs-on=${{ github.run_id }}/runner=16cpu-linux-x64/image=ubuntu24-full-x64"
+    timeout-minutes: 60
+    steps:
+      - uses: runs-on/action@v2
+      - uses: actions/checkout@v6
+      - name: Install latest rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@nextest
+      - name: Run cargo tests
+        env:
+          RUST_BACKTRACE: 1
+        run: cargo nextest run --all-features

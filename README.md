@@ -12,17 +12,22 @@ control for other purposes.
 
 The machine's IP address can be found under Settings->Network->Wired connection.
 
-You can set local defaults with environment variables:
+You can set local defaults with environment variables. `HAAS_IP` is optional: if it is not set and
+`--ip` is not passed, commands use the machines discovered by `haas-stats scan`.
 
 ```bash
 export HAAS_IP=192.168.1.55
 export HAAS_DEVICE=VF-3SSYT
 ```
 
+Discovered machines are cached at `$XDG_CACHE_HOME/haas-stats/machines.json`, or
+`$HOME/.cache/haas-stats/machines.json` when `XDG_CACHE_HOME` is not set. Set `HAAS_STATS_CACHE`
+to use a different cache file.
+
 ## Run the tool
 
 ```bash
-cargo run --release -- --ip 192.168.1.246 --port 8082 current
+cargo run --release -- --ip 192.168.1.55 --port 8082 current
 ```
 
 Note that some terminals on macOS will need `sudo` to access the local network.
@@ -30,6 +35,8 @@ Note that some terminals on macOS will need `sudo` to access the local network.
 ## Useful commands
 
 ```bash
+haas-stats scan --network 192.168.1.0/24
+haas-stats scan --network 192.168.1.55
 haas-stats doctor
 haas-stats status
 haas-stats current --human
@@ -37,3 +44,14 @@ haas-stats sample --from 30993 --count 100 --ndjson
 haas-stats sample --data-item rstat --count 10 --ndjson
 haas-stats current --mt-path "//DataItem[@id='rstat']" --human
 ```
+
+Use `--ip` for a single machine. After `scan`, omit `--ip` to run commands against all cached
+machines. XML output still needs exactly one target, so pass `--ip` when multiple machines are
+cached.
+
+## References
+
+- Haas NGC Machine Data Collection and MTConnect setup:
+  https://www.haascnc.com/service/troubleshooting-and-how-to/how-to/machine-data-collection---ngc.html
+- MTConnect REST protocol:
+  https://model.mtconnect.org/Version2.8/Fundamentals/MTConnectProtocol/RESTProtocol/
