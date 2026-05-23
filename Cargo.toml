@@ -8,7 +8,7 @@ ts-rs-export = ["dep:ts-rs"]
 
 [dependencies]
 anyhow = "1.0"
-clap = { version = "4.5", features = ["derive", "env"] }
+clap = { version = "4.6", features = ["derive", "env"] }
 dropshot = { git = "https://github.com/KittyCAD/dropshot.git", branch = "tokio-rustls" }
 http = "1"
 parse-display = "0.11.0"
