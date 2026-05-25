@@ -1,26 +1,28 @@
 import type { MouseEvent } from 'react'
 import { ChevronRight, Cpu } from 'lucide-react'
 
-import { machineSubtitle, machineTitle, statusTone } from '../lib/status'
+import {
+  machineStatusKey,
+  machineSubtitle,
+  machineTitle,
+  type MachineStatusMap,
+} from '../lib/status'
 import type { CachedMachine } from '../api/generated/CachedMachine'
-import type { MachineStatusResponse } from '../api/generated/MachineStatusResponse'
 import { machinePath } from '../lib/routing'
 import { Button } from './Button'
 import { DataTable, type DataTableColumn } from './DataTable'
-import { MachineStatusBadge } from './MachineStatusBadge'
+import { MachineStatusSummary } from './MachineStatusSummary'
 
 type MachineColumnId = 'machine' | 'endpoint' | 'agent' | 'devices' | 'status' | 'actions'
 
 export function MachinesTable({
   machines,
+  machineStatuses,
   onOpenMachine,
-  selectedIp,
-  selectedStatus,
 }: {
   machines: CachedMachine[]
+  machineStatuses: MachineStatusMap
   onOpenMachine: (event: MouseEvent<HTMLAnchorElement>, machine: CachedMachine) => void
-  selectedIp: string | null
-  selectedStatus: MachineStatusResponse | null
 }) {
   if (machines.length === 0) {
     return (
@@ -83,8 +85,14 @@ export function MachinesTable({
       id: 'status',
       header: 'Status',
       renderCell: (machine) => {
-        const tone = machine.ip === selectedIp ? statusTone(selectedStatus) : 'unknown'
-        return <MachineStatusBadge tone={tone} />
+        const statusEntry = machineStatuses[machineStatusKey(machine)]
+        return (
+          <MachineStatusSummary
+            error={statusEntry?.error}
+            state={statusEntry?.state}
+            status={statusEntry?.status}
+          />
+        )
       },
     },
     {
@@ -111,7 +119,6 @@ export function MachinesTable({
       ariaLabel="Discovered Haas machines"
       columns={columns}
       getRowKey={(machine) => `${machine.ip}:${machine.port}`}
-      rowClassName={(machine) => (machine.ip === selectedIp ? 'bg-zinc-950/[0.025] dark:bg-white/[0.04]' : undefined)}
       rows={machines}
     />
   )

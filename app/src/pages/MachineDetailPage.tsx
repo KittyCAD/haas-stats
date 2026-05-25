@@ -4,14 +4,14 @@ import { ArrowLeft, Database } from 'lucide-react'
 import { AlarmList } from '../components/AlarmList'
 import { Button } from '../components/Button'
 import { LoadingState } from '../components/LoadingState'
-import { MachineStatusBadge } from '../components/MachineStatusBadge'
+import { MachineStatusSummary } from '../components/MachineStatusSummary'
 import { Panel } from '../components/Panel'
 import { StatusFieldGrid } from '../components/StatusFieldGrid'
 import type { CachedMachine } from '../api/generated/CachedMachine'
 import type { MachineDevicesResponse } from '../api/generated/MachineDevicesResponse'
 import type { MachineStatusResponse } from '../api/generated/MachineStatusResponse'
 import type { AsyncState } from '../lib/asyncState'
-import { allAlarms, formatTimestamp, machineTitle, statusTone } from '../lib/status'
+import { allAlarms, formatTimestamp, machineTitle } from '../lib/status'
 
 export function MachineDetailPage({
   detailError,
@@ -34,7 +34,6 @@ export function MachineDetailPage({
     status?.status.devices.find((device) => device.name === status.device) ?? status?.status.devices[0] ?? null
   const cachedDevice = devices?.devices[0] ?? machine?.devices[0] ?? null
   const alarms = allAlarms(status)
-  const tone = statusTone(status)
   const title = machine ? machineTitle(machine) : ip
   const endpoint = status?.endpoint ?? devices?.endpoint ?? machine?.endpoint ?? `http://${ip}`
 
@@ -55,7 +54,7 @@ export function MachineDetailPage({
       ) : null}
 
       <Panel
-        actions={status ? <MachineStatusBadge tone={tone} /> : null}
+        actions={status ? <MachineStatusSummary state={detailState} status={status} /> : null}
         eyebrow={endpoint}
         title={title}
       >

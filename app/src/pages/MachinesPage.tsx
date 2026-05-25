@@ -7,30 +7,28 @@ import { MachinesTable } from '../components/MachinesTable'
 import { Panel } from '../components/Panel'
 import type { CachedMachine } from '../api/generated/CachedMachine'
 import type { DiscoveryScanResponse } from '../api/generated/DiscoveryScanResponse'
-import type { MachineStatusResponse } from '../api/generated/MachineStatusResponse'
 import type { AsyncState } from '../lib/asyncState'
 import { machinePath } from '../lib/routing'
+import type { MachineStatusMap } from '../lib/status'
 
 export function MachinesPage({
   discoveryError,
   discoveryReport,
   discoveryState,
   machines,
+  machineStatuses,
   machinesState,
   onDiscoveryScan,
   onNavigate,
-  selectedIp,
-  selectedStatus,
 }: {
   discoveryError: string | null
   discoveryReport: DiscoveryScanResponse | null
   discoveryState: AsyncState
   machines: CachedMachine[]
+  machineStatuses: MachineStatusMap
   machinesState: AsyncState
   onDiscoveryScan: () => void
   onNavigate: (event: MouseEvent<HTMLAnchorElement>, path: string) => void
-  selectedIp: string | null
-  selectedStatus: MachineStatusResponse | null
 }) {
   return (
     <div className="space-y-4">
@@ -61,9 +59,8 @@ export function MachinesPage({
         <div id="machines">
           <MachinesTable
             machines={machines}
+            machineStatuses={machineStatuses}
             onOpenMachine={(event, machine) => onNavigate(event, machinePath(machine.ip))}
-            selectedIp={selectedIp}
-            selectedStatus={selectedStatus}
           />
         </div>
       </Panel>

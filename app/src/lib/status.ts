@@ -3,8 +3,19 @@ import type { CachedMachine } from '../api/generated/CachedMachine'
 import type { DeviceStatus } from '../api/generated/DeviceStatus'
 import type { MachineStatusResponse } from '../api/generated/MachineStatusResponse'
 import type { StatusField } from '../api/generated/StatusField'
+import type { AsyncState } from './asyncState'
 
 export type MachineStatusTone = 'running' | 'idle' | 'alarm' | 'unavailable' | 'unknown'
+export type MachineStatusEntry = {
+  error: string | null
+  state: AsyncState
+  status: MachineStatusResponse | null
+}
+export type MachineStatusMap = Record<string, MachineStatusEntry>
+
+export function machineStatusKey(machine: Pick<CachedMachine, 'ip' | 'port'>) {
+  return `${machine.ip}:${machine.port}`
+}
 
 export function machineTitle(machine: CachedMachine) {
   const device = machine.devices[0]
@@ -18,9 +29,13 @@ export function machineSubtitle(machine: CachedMachine) {
 
 export function statusTone(status: MachineStatusResponse | null | undefined): MachineStatusTone {
   if (!status) return 'unknown'
-  const alarms = status.status.devices.flatMap((device) => device.alarms)
-  if (alarms.length > 0) return 'alarm'
+  if (alarmCount(status) > 0) return 'alarm'
 
+  return activityTone(status)
+}
+
+export function activityTone(status: MachineStatusResponse | null | undefined): MachineStatusTone {
+  if (!status) return 'unknown'
   const execution = findField(status.status.devices, 'execution')
   const value = execution?.value.toLowerCase() ?? ''
   if (['active', 'executing', 'run', 'running'].some((candidate) => value.includes(candidate))) {
@@ -50,6 +65,10 @@ export function statusLabel(tone: MachineStatusTone) {
 
 export function allAlarms(status: MachineStatusResponse | null | undefined): AlarmStatus[] {
   return status?.status.devices.flatMap((device) => device.alarms) ?? []
+}
+
+export function alarmCount(status: MachineStatusResponse | null | undefined): number {
+  return allAlarms(status).length
 }
 
 export function allFields(device: DeviceStatus): StatusField[] {

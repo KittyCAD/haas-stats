@@ -11,7 +11,7 @@ import type { MachineDevicesResponse } from './api/generated/MachineDevicesRespo
 import type { MachineStatusResponse } from './api/generated/MachineStatusResponse'
 import type { AsyncState } from './lib/asyncState'
 import { machinePath, parseAppRoute, type AppRoute } from './lib/routing'
-import { statusTone } from './lib/status'
+import { machineStatusKey, statusTone, type MachineStatusEntry, type MachineStatusMap } from './lib/status'
 import { MachineDetailPage } from './pages/MachineDetailPage'
 import { MachinesPage } from './pages/MachinesPage'
 
@@ -28,8 +28,10 @@ export default function App() {
   const [discoveryReport, setDiscoveryReport] = useState<DiscoveryScanResponse | null>(null)
   const [devices, setDevices] = useState<MachineDevicesResponse | null>(null)
   const [status, setStatus] = useState<MachineStatusResponse | null>(null)
+  const [machineStatuses, setMachineStatuses] = useState<MachineStatusMap>({})
   const [detailState, setDetailState] = useState<AsyncState>('idle')
   const [detailError, setDetailError] = useState<string | null>(null)
+  const machineStatusRequestId = useRef(0)
   const detailRequestId = useRef(0)
 
   const selectedIp = route.page === 'machine' ? route.ip : null
@@ -83,6 +85,48 @@ export default function App() {
     }
   }, [])
 
+  const loadMachineStatuses = useCallback(async (machinesToLoad: CachedMachine[]) => {
+    const requestId = machineStatusRequestId.current + 1
+    machineStatusRequestId.current = requestId
+
+    if (machinesToLoad.length === 0) {
+      setMachineStatuses({})
+      return
+    }
+
+    setMachineStatuses((previous) => {
+      const next: MachineStatusMap = {}
+      for (const machine of machinesToLoad) {
+        const key = machineStatusKey(machine)
+        next[key] = {
+          error: null,
+          state: 'loading',
+          status: previous[key]?.status ?? null,
+        }
+      }
+      return next
+    })
+
+    const entries = await Promise.all(
+      machinesToLoad.map(async (machine): Promise<[string, MachineStatusEntry]> => {
+        const key = machineStatusKey(machine)
+        try {
+          const response = await fetchMachineStatus(machine.ip, machine.devices[0]?.name, machine.port)
+          return [key, { error: null, state: 'ready', status: response }]
+        } catch (err) {
+          return [key, { error: errorMessage(err), state: 'error', status: null }]
+        }
+      }),
+    )
+    if (machineStatusRequestId.current !== requestId) return
+
+    const next: MachineStatusMap = {}
+    for (const [key, entry] of entries) {
+      next[key] = entry
+    }
+    setMachineStatuses(next)
+  }, [])
+
   const loadDetail = useCallback(async (ip: string | null, machine: CachedMachine | null) => {
     const requestId = detailRequestId.current + 1
     detailRequestId.current = requestId
@@ -127,13 +171,33 @@ export default function App() {
     }
 
     if (liveStatus.status === 'fulfilled') {
-      setStatus(liveStatus.value)
+      const statusResponse = liveStatus.value
+      setStatus(statusResponse)
+      setMachineStatuses((previous) => ({
+        ...previous,
+        [machineStatusKey(statusResponse)]: {
+          error: null,
+          state: 'ready',
+          status: statusResponse,
+        },
+      }))
     } else {
+      const statusError = errorMessage(liveStatus.reason)
       setStatus(null)
+      if (machine) {
+        setMachineStatuses((previous) => ({
+          ...previous,
+          [machineStatusKey(machine)]: {
+            error: statusError,
+            state: 'error',
+            status: null,
+          },
+        }))
+      }
       errors.push(
         cachedDevices
           ? 'Live MTConnect status is unavailable. Showing cached machine identity.'
-          : `Live status unavailable: ${errorMessage(liveStatus.reason)}`,
+          : `Live status unavailable: ${statusError}`,
       )
     }
 
@@ -163,6 +227,11 @@ export default function App() {
       if (intervalId) window.clearInterval(intervalId)
     }
   }, [loadMachines])
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => void loadMachineStatuses(machines), 0)
+    return () => window.clearTimeout(timeoutId)
+  }, [loadMachineStatuses, machines])
 
   useEffect(() => {
     if (!canLoadDetail) return undefined
@@ -270,11 +339,10 @@ export default function App() {
             discoveryReport={discoveryReport}
             discoveryState={discoveryState}
             machines={machines}
+            machineStatuses={machineStatuses}
             machinesState={machinesState}
             onDiscoveryScan={rescanDiscovery}
             onNavigate={navigate}
-            selectedIp={selectedIp}
-            selectedStatus={status}
           />
         )}
       </main>
