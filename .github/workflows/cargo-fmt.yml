@@ -24,7 +24,7 @@ jobs:
     runs-on: "runs-on=${{ github.run_id }}/runner=1cpu-linux-x64/image=ubuntu24-full-x64"
     timeout-minutes: 60
     steps:
-      - uses: runs-on/action@v2
+      - uses: runs-on/action@v2.1.2
       - uses: actions/checkout@v6
       - name: Install latest rust
         uses: dtolnay/rust-toolchain@stable

@@ -19,7 +19,7 @@ jobs:
     runs-on: "runs-on=${{ github.run_id }}/runner=8cpu-linux-x64/image=ubuntu24-full-x64"
     timeout-minutes: 60
     steps:
-      - uses: runs-on/action@v2
+      - uses: runs-on/action@v2.1.2
       - uses: actions/checkout@v6
       - name: Set up Node
         uses: actions/setup-node@v6
