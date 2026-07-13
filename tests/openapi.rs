@@ -17,6 +17,7 @@ fn test_openapi() {
     assert!(spec.paths.paths.contains_key("/v1/machines"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/devices"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/status"));
+    assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/tools"));
 
     let mut ops_by_tag = BTreeMap::<String, Vec<(String, String)>>::new();
     for (path, _, op) in spec.operations() {

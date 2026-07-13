@@ -7,7 +7,10 @@ use serde::Deserialize;
 use crate::{
     error::HaasStatsError,
     machine::MachineDevice,
-    models::{DiscoveryScanResponse, MachineDevicesResponse, MachineStatusResponse, MachinesResponse, Pong},
+    models::{
+        DiscoveryScanResponse, MachineDevicesResponse, MachineStatusResponse, MachineToolsResponse, MachinesResponse,
+        Pong,
+    },
     mtconnect,
     scan::CachedMachine,
     server::{app, context::Context},
@@ -24,6 +27,7 @@ pub fn all_endpoints() -> impl Iterator<Item = dropshot::ApiEndpoint<Arc<Context
         discovery_scan.into(),
         machine_devices_get.into(),
         machine_status_get.into(),
+        machine_tools_get.into(),
     ]
     .into_iter()
 }
@@ -180,6 +184,38 @@ pub async fn machine_status_get(
         endpoint: haas.endpoint(),
         device: Some(device),
         status: mtconnect::status_report(&streams, units.as_ref()),
+    }))
+}
+
+#[endpoint {
+    method = GET,
+    path = "/v1/machines/{ip}/tools",
+    tags = ["machines"],
+}]
+pub async fn machine_tools_get(
+    rqctx: RequestContext<Arc<Context>>,
+    path: Path<MachinePath>,
+    query: Query<MachineQuery>,
+) -> Result<HttpResponseOk<MachineToolsResponse>, HttpError> {
+    let context = rqctx.context();
+    let path = path.into_inner();
+    let query = query.into_inner();
+    let haas = context
+        .haas_client(path.ip.into(), query.port)
+        .map_err(|error| HaasStatsError::MachineUnavailable(error.to_string()))?;
+    let device = resolve_device(context, &haas, query.device).await?;
+    let current_path = format!("/{device}/current");
+    let body = haas.get(&current_path).await.map_err(HaasStatsError::from)?;
+    let xml = String::from_utf8(body).map_err(HaasStatsError::from)?;
+    let streams = mtconnect::parse_streams(&xml).map_err(HaasStatsError::from)?;
+    let port = query.port.unwrap_or(context.config.haas.port);
+
+    Ok(HttpResponseOk(MachineToolsResponse {
+        ip: path.ip,
+        port,
+        endpoint: haas.endpoint(),
+        device: Some(device),
+        tools: mtconnect::tool_inventory_report(&streams),
     }))
 }
 

@@ -134,6 +134,69 @@
         ],
         "type": "object"
       },
+      "DeviceToolInventory": {
+        "properties": {
+          "active_tool_count": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "occupied_station_count": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "raw_slot_count": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "station_count": {
+            "format": "uint32",
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "table_kind": {
+            "$ref": "#/components/schemas/ToolTableKind"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolEntry"
+            },
+            "type": "array"
+          },
+          "unassigned_tool_count": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "uuid": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "active_tool_count",
+          "name",
+          "notes",
+          "occupied_station_count",
+          "raw_slot_count",
+          "table_kind",
+          "tools",
+          "unassigned_tool_count"
+        ],
+        "type": "object"
+      },
       "DiscoveryScanResponse": {
         "properties": {
           "found": {
@@ -270,6 +333,36 @@
         ],
         "type": "object"
       },
+      "MachineToolsResponse": {
+        "properties": {
+          "device": {
+            "nullable": true,
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "ip": {
+            "format": "ipv4",
+            "type": "string"
+          },
+          "port": {
+            "format": "uint16",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tools": {
+            "$ref": "#/components/schemas/ToolInventoryReport"
+          }
+        },
+        "required": [
+          "endpoint",
+          "ip",
+          "port",
+          "tools"
+        ],
+        "type": "object"
+      },
       "MachinesResponse": {
         "properties": {
           "machines": {
@@ -378,6 +471,105 @@
         "type": "object"
       },
       "Timestamp": {
+        "type": "string"
+      },
+      "ToolEntry": {
+        "properties": {
+          "pocket": {
+            "format": "int32",
+            "nullable": true,
+            "type": "integer"
+          },
+          "sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ToolState"
+          },
+          "timestamp": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "tool_id": {
+            "type": "string"
+          },
+          "tool_type": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sequence",
+          "state",
+          "timestamp",
+          "tool_id"
+        ],
+        "type": "object"
+      },
+      "ToolInventoryReport": {
+        "properties": {
+          "buffer_size": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "creation_time": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceToolInventory"
+            },
+            "type": "array"
+          },
+          "first_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "instance_id": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "next_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "buffer_size",
+          "creation_time",
+          "devices",
+          "first_sequence",
+          "instance_id",
+          "last_sequence",
+          "next_sequence",
+          "sender",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ToolState": {
+        "enum": [
+          "in_pocket",
+          "active",
+          "unassigned",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "ToolTableKind": {
+        "enum": [
+          "mill",
+          "lathe",
+          "unknown"
+        ],
         "type": "string"
       }
     }
@@ -588,6 +780,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MachineStatusResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/v1/machines/{ip}/tools": {
+      "get": {
+        "operationId": "machine_tools_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "format": "ipv4",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "schema": {
+              "nullable": true,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "port",
+            "schema": {
+              "format": "uint16",
+              "minimum": 0,
+              "nullable": true,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineToolsResponse"
                 }
               }
             },

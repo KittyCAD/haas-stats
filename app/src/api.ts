@@ -2,6 +2,7 @@ import type { DiscoveryScanResponse } from './api/generated/DiscoveryScanRespons
 import type { MachineDevicesResponse } from './api/generated/MachineDevicesResponse'
 import type { MachinesResponse } from './api/generated/MachinesResponse'
 import type { MachineStatusResponse } from './api/generated/MachineStatusResponse'
+import type { MachineToolsResponse } from './api/generated/MachineToolsResponse'
 
 export class ApiError extends Error {
   constructor(
@@ -84,4 +85,12 @@ export function fetchMachineStatus(ip: string, device?: string, port?: number) {
   if (port) params.set('port', String(port))
   const suffix = params.size ? `?${params}` : ''
   return fetchJson<MachineStatusResponse>(`/v1/machines/${ip}/status${suffix}`)
+}
+
+export function fetchMachineTools(ip: string, device?: string, port?: number) {
+  const params = new URLSearchParams()
+  if (device) params.set('device', device)
+  if (port) params.set('port', String(port))
+  const suffix = params.size ? `?${params}` : ''
+  return fetchJson<MachineToolsResponse>(`/v1/machines/${ip}/tools${suffix}`)
 }

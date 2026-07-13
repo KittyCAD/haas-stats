@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react'
-import { ArrowLeft, Database } from 'lucide-react'
+import { ArrowLeft, Database, Wrench } from 'lucide-react'
 
 import { AlarmList } from '../components/AlarmList'
 import { Button } from '../components/Button'
@@ -11,6 +11,7 @@ import type { CachedMachine } from '../api/generated/CachedMachine'
 import type { MachineDevicesResponse } from '../api/generated/MachineDevicesResponse'
 import type { MachineStatusResponse } from '../api/generated/MachineStatusResponse'
 import type { AsyncState } from '../lib/asyncState'
+import { machineToolsPath } from '../lib/routing'
 import { allAlarms, formatTimestamp, machineTitle } from '../lib/status'
 
 export function MachineDetailPage({
@@ -44,7 +45,17 @@ export function MachineDetailPage({
           <ArrowLeft aria-hidden="true" className="size-4" />
           Machines
         </Button>
-        {detailState === 'loading' ? <LoadingState label="Polling" /> : null}
+        <div className="flex items-center gap-2">
+          <Button
+            href={machineToolsPath(ip)}
+            onClick={(event: MouseEvent<HTMLAnchorElement>) => onNavigate(event, machineToolsPath(ip))}
+            variant="secondary"
+          >
+            <Wrench aria-hidden="true" className="size-4" />
+            Tools
+          </Button>
+          {detailState === 'loading' ? <LoadingState label="Polling" /> : null}
+        </div>
       </div>
 
       {detailError ? (

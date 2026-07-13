@@ -1014,6 +1014,67 @@ pub struct AlarmStatus {
     pub text: String,
 }
 
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct ToolInventoryReport {
+    pub creation_time: Timestamp,
+    pub sender: String,
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
+    pub instance_id: u64,
+    pub version: String,
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
+    pub buffer_size: u64,
+    pub first_sequence: Sequence,
+    pub last_sequence: Sequence,
+    pub next_sequence: Sequence,
+    pub devices: Vec<DeviceToolInventory>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct DeviceToolInventory {
+    pub name: String,
+    pub uuid: Option<String>,
+    pub table_kind: ToolTableKind,
+    pub station_count: Option<u32>,
+    pub raw_slot_count: u32,
+    pub occupied_station_count: u32,
+    pub active_tool_count: u32,
+    pub unassigned_tool_count: u32,
+    pub tools: Vec<ToolEntry>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub enum ToolTableKind {
+    Mill,
+    Lathe,
+    Unknown,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct ToolEntry {
+    pub tool_id: String,
+    pub pocket: Option<i32>,
+    pub state: ToolState,
+    pub tool_type: Option<String>,
+    pub timestamp: Timestamp,
+    pub sequence: Sequence,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub enum ToolState {
+    InPocket,
+    Active,
+    Unassigned,
+    Unknown,
+}
+
 pub fn status_report(streams: &MtConnectStreams, units: Option<&UnitsMap>) -> StatusReport {
     let devices = streams
         .streams
@@ -1031,6 +1092,260 @@ pub fn status_report(streams: &MtConnectStreams, units: Option<&UnitsMap>) -> St
         last_sequence: streams.header.last_sequence,
         next_sequence: streams.header.next_sequence,
         devices,
+    }
+}
+
+pub fn tool_inventory_report(streams: &MtConnectStreams) -> ToolInventoryReport {
+    let devices = streams
+        .streams
+        .device_streams
+        .iter()
+        .map(device_tool_inventory)
+        .collect();
+    ToolInventoryReport {
+        creation_time: streams.header.creation_time.clone(),
+        sender: streams.header.sender.clone(),
+        instance_id: streams.header.instance_id,
+        version: streams.header.version.clone(),
+        buffer_size: streams.header.buffer_size,
+        first_sequence: streams.header.first_sequence,
+        last_sequence: streams.header.last_sequence,
+        next_sequence: streams.header.next_sequence,
+        devices,
+    }
+}
+
+fn device_tool_inventory(device: &DeviceStream) -> DeviceToolInventory {
+    let Some(definition) = ToolTableDefinition::from_device(device) else {
+        return DeviceToolInventory {
+            name: device.name.clone(),
+            uuid: device.uuid.clone(),
+            table_kind: ToolTableKind::Unknown,
+            station_count: station_count(device),
+            raw_slot_count: 0,
+            occupied_station_count: 0,
+            active_tool_count: 0,
+            unassigned_tool_count: 0,
+            tools: Vec::new(),
+            notes: vec!["No MTConnect tool table data items were reported for this device.".to_string()],
+        };
+    };
+
+    let tool_ids = csv_values(stream_value_text(stream_value_by_id(device, definition.tool_id)));
+    let pocket_values = csv_values(stream_value_text(stream_value_by_id(device, definition.pocket)));
+    let tool_types = csv_values(stream_value_text(stream_value_by_id(device, definition.tool_type)));
+    let raw_slot_count = tool_ids.len().max(pocket_values.len()).max(tool_types.len()) as u32;
+    let station_count = station_count(device);
+    let pocket_stream = stream_value_by_id(device, definition.pocket)
+        .or_else(|| stream_value_by_id(device, definition.tool_id))
+        .or_else(|| stream_value_by_id(device, definition.tool_type));
+
+    let mut notes = Vec::new();
+    if raw_slot_count == 0 {
+        notes.push("The machine reported tool table data item names, but no tool table values.".to_string());
+    }
+
+    let pocket_numbers: Vec<Option<i32>> = pocket_values.iter().map(|value| parse_i32(value)).collect();
+    let sanitized_types: Vec<Option<String>> = tool_types.iter().map(|value| sanitize_tool_type(value)).collect();
+    if definition.kind == ToolTableKind::Lathe
+        && raw_slot_count > 0
+        && pocket_numbers.iter().all(|pocket| matches!(pocket, Some(0)))
+        && sanitized_types.iter().all(Option::is_none)
+    {
+        notes.push(
+            "The lathe reports a station count, but its pocket and tool type arrays are all zero; loaded turret tools are not distinguishable from this MTConnect feed.".to_string(),
+        );
+        return DeviceToolInventory {
+            name: device.name.clone(),
+            uuid: device.uuid.clone(),
+            table_kind: definition.kind,
+            station_count,
+            raw_slot_count,
+            occupied_station_count: 0,
+            active_tool_count: 0,
+            unassigned_tool_count: 0,
+            tools: Vec::new(),
+            notes,
+        };
+    }
+
+    let mut entries = Vec::new();
+    let mut unassigned_tool_count = 0u32;
+    for index in 0..raw_slot_count as usize {
+        let tool_id = tool_ids.get(index).map(String::as_str).unwrap_or_default().trim();
+        if tool_id.is_empty() {
+            continue;
+        }
+
+        let pocket = pocket_numbers.get(index).copied().flatten();
+        let state = tool_state(pocket);
+        let tool_type = sanitized_types.get(index).cloned().flatten();
+
+        if state == ToolState::Unassigned {
+            unassigned_tool_count += 1;
+            continue;
+        }
+
+        let Some(timestamped) = pocket_stream else {
+            notes.push("Tool table values did not include MTConnect timestamps.".to_string());
+            break;
+        };
+
+        entries.push(ToolEntry {
+            tool_id: tool_id.to_string(),
+            pocket,
+            state,
+            tool_type,
+            timestamp: timestamped.timestamp.clone(),
+            sequence: timestamped.sequence,
+        });
+    }
+
+    entries.sort_by(|left, right| tool_sort_key(left).cmp(&tool_sort_key(right)));
+    let occupied_station_count = entries
+        .iter()
+        .filter(|entry| entry.state == ToolState::InPocket)
+        .count() as u32;
+    let active_tool_count = entries.iter().filter(|entry| entry.state == ToolState::Active).count() as u32;
+
+    DeviceToolInventory {
+        name: device.name.clone(),
+        uuid: device.uuid.clone(),
+        table_kind: definition.kind,
+        station_count,
+        raw_slot_count,
+        occupied_station_count,
+        active_tool_count,
+        unassigned_tool_count,
+        tools: entries,
+        notes,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ToolTableDefinition {
+    kind: ToolTableKind,
+    tool_id: &'static str,
+    pocket: &'static str,
+    tool_type: &'static str,
+}
+
+impl ToolTableDefinition {
+    fn from_device(device: &DeviceStream) -> Option<Self> {
+        if has_stream_value(device, "toolidlathe")
+            || has_stream_value(device, "pocketlathe")
+            || has_stream_value(device, "tooltypelathe")
+        {
+            return Some(Self {
+                kind: ToolTableKind::Lathe,
+                tool_id: "toolidlathe",
+                pocket: "pocketlathe",
+                tool_type: "tooltypelathe",
+            });
+        }
+        if has_stream_value(device, "toolid")
+            || has_stream_value(device, "pocket")
+            || has_stream_value(device, "tooltype")
+        {
+            return Some(Self {
+                kind: ToolTableKind::Mill,
+                tool_id: "toolid",
+                pocket: "pocket",
+                tool_type: "tooltype",
+            });
+        }
+        None
+    }
+}
+
+fn station_count(device: &DeviceStream) -> Option<u32> {
+    stream_value_by_id(device, "pockets").and_then(stream_value_u32)
+}
+
+fn has_stream_value(device: &DeviceStream, data_item_id: &str) -> bool {
+    stream_value_by_id(device, data_item_id).is_some()
+}
+
+fn stream_value_by_id<'a>(device: &'a DeviceStream, data_item_id: &str) -> Option<&'a StreamValue> {
+    for component in &device.component_streams {
+        if let Some(events) = &component.events {
+            for item in &events.items {
+                if let StreamData::Message(message) = item {
+                    if message.meta.data_item_id.0 == data_item_id {
+                        return Some(&message.meta);
+                    }
+                }
+            }
+        }
+        if let Some(samples) = &component.samples {
+            for item in &samples.items {
+                if let Some((_, value, _)) = stream_data_parts(item) {
+                    if value.data_item_id.0 == data_item_id {
+                        return Some(value);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn stream_value_text(value: Option<&StreamValue>) -> Option<String> {
+    let value = value?.value.as_ref()?;
+    match value {
+        DataValue::Bool(value) => Some(value.to_string()),
+        DataValue::Number(value) => Some(trimmed_number(*value)),
+        DataValue::Text(value) => Some(value.clone()),
+    }
+}
+
+fn stream_value_u32(value: &StreamValue) -> Option<u32> {
+    match value.value.as_ref()? {
+        DataValue::Number(value) if *value >= 0.0 && value.fract() == 0.0 => Some(*value as u32),
+        DataValue::Text(value) => value.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+fn csv_values(raw: Option<String>) -> Vec<String> {
+    raw.map(|value| value.split(',').map(|part| part.trim().to_string()).collect::<Vec<_>>())
+        .unwrap_or_default()
+}
+
+fn parse_i32(value: &str) -> Option<i32> {
+    value.trim().parse().ok()
+}
+
+fn sanitize_tool_type(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value == "0" || value == "NO_TOOL_TYPE" {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+fn tool_state(pocket: Option<i32>) -> ToolState {
+    match pocket {
+        Some(-101) => ToolState::Unassigned,
+        Some(0) => ToolState::Active,
+        Some(value) if value > 0 => ToolState::InPocket,
+        Some(_) => ToolState::Unknown,
+        None => ToolState::Unknown,
+    }
+}
+
+fn tool_sort_key(entry: &ToolEntry) -> (i32, u32, &str) {
+    let pocket = entry.pocket.unwrap_or(i32::MAX);
+    let tool_number = entry.tool_id.parse().unwrap_or(u32::MAX);
+    (pocket, tool_number, entry.tool_id.as_str())
+}
+
+fn trimmed_number(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{value:.0}")
+    } else {
+        value.to_string()
     }
 }
 
@@ -2064,6 +2379,50 @@ mod tests {
 </MTConnectStreams>
 "#;
 
+    const MILL_TOOL_STREAMS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<MTConnectStreams>
+  <Header creationTime="2026-01-30T21:02:32.256Z" sender="NGC" instanceId="1769797550" version="1.2.0.1.2" bufferSize="333" firstSequence="1" lastSequence="2" nextSequence="3"/>
+  <Streams>
+    <DeviceStream name="VF-3SSYT" uuid="000">
+      <ComponentStream component="Numberofstationstools" componentId="numberofstationstools" name="Numberofstationstools">
+        <Events>
+          <Message dataItemId="pockets" timestamp="2026-01-30T18:29:55.870Z" sequence="10" name="STATION">3</Message>
+        </Events>
+      </ComponentStream>
+      <ComponentStream component="Lengthandwear" componentId="lengthandwearmill" name="LengthAndWearMill">
+        <Events>
+          <Message dataItemId="toolid" timestamp="2026-01-30T18:29:55.870Z" sequence="11" name="TOOL_ASSET_ID">1,2,3,4</Message>
+          <Message dataItemId="pocket" timestamp="2026-01-30T18:29:55.870Z" sequence="12" name="Pocket">2,-101,0,1</Message>
+          <Message dataItemId="tooltype" timestamp="2026-01-30T18:29:55.870Z" sequence="13" name="ToolType">PROBE,NO_TOOL_TYPE,DRILL,END_MILL</Message>
+        </Events>
+      </ComponentStream>
+    </DeviceStream>
+  </Streams>
+</MTConnectStreams>
+"#;
+
+    const LATHE_ZERO_TOOL_STREAMS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<MTConnectStreams>
+  <Header creationTime="2026-01-30T21:02:32.256Z" sender="NGC" instanceId="1769797550" version="1.2.0.1.2" bufferSize="333" firstSequence="1" lastSequence="2" nextSequence="3"/>
+  <Streams>
+    <DeviceStream name="DS-25Y" uuid="000">
+      <ComponentStream component="Numberofstationstools" componentId="numberofstationstools" name="Numberofstationstools">
+        <Events>
+          <Message dataItemId="pockets" timestamp="2026-01-30T18:29:55.870Z" sequence="10" name="STATION">12</Message>
+        </Events>
+      </ComponentStream>
+      <ComponentStream component="Lengthandwear" componentId="lengthandwearlathe" name="LengthAndWearLathe">
+        <Events>
+          <Message dataItemId="toolidlathe" timestamp="2026-01-30T18:29:55.870Z" sequence="11" name="TOOL_ASSET_ID">1,2,3</Message>
+          <Message dataItemId="pocketlathe" timestamp="2026-01-30T18:29:55.870Z" sequence="12" name="Pocket">0,0,0</Message>
+          <Message dataItemId="tooltypelathe" timestamp="2026-01-30T18:29:55.870Z" sequence="13" name="ToolType">0,0,0</Message>
+        </Events>
+      </ComponentStream>
+    </DeviceStream>
+  </Streams>
+</MTConnectStreams>
+"#;
+
     const ERROR_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <MTConnectError>
   <Header creationTime="2026-01-30T21:02:32.256Z" sender="NGC" instanceId="1769797550" version="1.2.0.1.2"/>
@@ -2173,6 +2532,46 @@ mod tests {
         assert_eq!(report.devices[0].name, "SMINIMILL");
         assert!(report.devices[0].summary.iter().any(|field| field.label == "Execution"));
         assert!(report.human().contains("Haas Status"));
+    }
+
+    #[test]
+    fn builds_mill_tool_inventory() {
+        let streams = parse_streams(MILL_TOOL_STREAMS_XML).expect("tool streams xml should parse");
+        let report = tool_inventory_report(&streams);
+        let inventory = &report.devices[0];
+
+        assert_eq!(inventory.table_kind, ToolTableKind::Mill);
+        assert_eq!(inventory.station_count, Some(3));
+        assert_eq!(inventory.raw_slot_count, 4);
+        assert_eq!(inventory.occupied_station_count, 2);
+        assert_eq!(inventory.active_tool_count, 1);
+        assert_eq!(inventory.unassigned_tool_count, 1);
+        assert_eq!(inventory.tools.len(), 3);
+        assert_eq!(inventory.tools[0].tool_id, "3");
+        assert_eq!(inventory.tools[0].state, ToolState::Active);
+        assert_eq!(inventory.tools[1].tool_id, "4");
+        assert_eq!(inventory.tools[1].pocket, Some(1));
+        assert_eq!(inventory.tools[1].tool_type.as_deref(), Some("END_MILL"));
+        assert_eq!(inventory.tools[2].tool_id, "1");
+        assert_eq!(inventory.tools[2].pocket, Some(2));
+    }
+
+    #[test]
+    fn avoids_fake_lathe_inventory_when_tool_table_is_all_zeroes() {
+        let streams = parse_streams(LATHE_ZERO_TOOL_STREAMS_XML).expect("lathe streams xml should parse");
+        let report = tool_inventory_report(&streams);
+        let inventory = &report.devices[0];
+
+        assert_eq!(inventory.table_kind, ToolTableKind::Lathe);
+        assert_eq!(inventory.station_count, Some(12));
+        assert_eq!(inventory.raw_slot_count, 3);
+        assert!(inventory.tools.is_empty());
+        assert!(
+            inventory
+                .notes
+                .iter()
+                .any(|note| note.contains("loaded turret tools are not distinguishable"))
+        );
     }
 
     #[test]

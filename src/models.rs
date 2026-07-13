@@ -3,7 +3,11 @@ use std::net::Ipv4Addr;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::{machine::MachineDevice, mtconnect::StatusReport, scan::CachedMachine};
+use crate::{
+    machine::MachineDevice,
+    mtconnect::{StatusReport, ToolInventoryReport},
+    scan::CachedMachine,
+};
 
 #[derive(Debug, Clone, JsonSchema, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
@@ -56,4 +60,15 @@ pub struct MachineStatusResponse {
     pub endpoint: String,
     pub device: Option<String>,
     pub status: StatusReport,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct MachineToolsResponse {
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
+    pub ip: Ipv4Addr,
+    pub port: u16,
+    pub endpoint: String,
+    pub device: Option<String>,
+    pub tools: ToolInventoryReport,
 }
