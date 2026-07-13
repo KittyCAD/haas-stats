@@ -257,6 +257,8 @@ pub enum ComponentElement {
     ToolChangeType(Component),
     #[serde(rename = "Toolinformation")]
     ToolInformation(Component),
+    #[serde(rename = "Tooloffsetlathe")]
+    ToolOffsetLathe(Component),
     #[serde(rename = "Tooloffsetmill")]
     ToolOffsetMill(Component),
     #[serde(rename = "Userposition")]
@@ -301,6 +303,7 @@ impl ComponentElement {
             | ComponentElement::ToolChanger(component)
             | ComponentElement::ToolChangeType(component)
             | ComponentElement::ToolInformation(component)
+            | ComponentElement::ToolOffsetLathe(component)
             | ComponentElement::ToolOffsetMill(component)
             | ComponentElement::UserPosition(component)
             | ComponentElement::WorkOffset(component) => component,
@@ -2032,6 +2035,7 @@ mod tests {
             <DataItem id="rstat" category="EVENT" type="EXECUTION" name="RunStatus"/>
           </DataItems>
         </Controller>
+        <Tooloffsetlathe id="toollathe" name="ToolOffsetLathe"/>
       </Components>
     </Device>
   </Devices>
