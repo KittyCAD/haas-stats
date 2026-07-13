@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::{
     machine::MachineDevice,
-    mtconnect::{StatusReport, ToolInventoryReport},
+    mtconnect::{EventLogReport, StatusReport, ToolInventoryReport},
     scan::CachedMachine,
 };
 
@@ -71,4 +71,15 @@ pub struct MachineToolsResponse {
     pub endpoint: String,
     pub device: Option<String>,
     pub tools: ToolInventoryReport,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct MachineEventsResponse {
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
+    pub ip: Ipv4Addr,
+    pub port: u16,
+    pub endpoint: String,
+    pub device: Option<String>,
+    pub events: EventLogReport,
 }

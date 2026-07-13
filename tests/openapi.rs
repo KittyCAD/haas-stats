@@ -16,6 +16,7 @@ fn test_openapi() {
     assert!(spec.paths.paths.contains_key("/v1/discovery/scan"));
     assert!(spec.paths.paths.contains_key("/v1/machines"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/devices"));
+    assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/events"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/status"));
     assert!(spec.paths.paths.contains_key("/v1/machines/{ip}/tools"));
 

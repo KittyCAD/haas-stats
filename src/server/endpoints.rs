@@ -8,8 +8,8 @@ use crate::{
     error::HaasStatsError,
     machine::MachineDevice,
     models::{
-        DiscoveryScanResponse, MachineDevicesResponse, MachineStatusResponse, MachineToolsResponse, MachinesResponse,
-        Pong,
+        DiscoveryScanResponse, MachineDevicesResponse, MachineEventsResponse, MachineStatusResponse,
+        MachineToolsResponse, MachinesResponse, Pong,
     },
     mtconnect,
     scan::CachedMachine,
@@ -28,6 +28,7 @@ pub fn all_endpoints() -> impl Iterator<Item = dropshot::ApiEndpoint<Arc<Context
         machine_devices_get.into(),
         machine_status_get.into(),
         machine_tools_get.into(),
+        machine_events_get.into(),
     ]
     .into_iter()
 }
@@ -205,6 +206,7 @@ pub async fn machine_tools_get(
         .map_err(|error| HaasStatsError::MachineUnavailable(error.to_string()))?;
     let device = resolve_device(context, &haas, query.device).await?;
     let current_path = format!("/{device}/current");
+    let units = haas.fetch_units(&device).await.ok();
     let body = haas.get(&current_path).await.map_err(HaasStatsError::from)?;
     let xml = String::from_utf8(body).map_err(HaasStatsError::from)?;
     let streams = mtconnect::parse_streams(&xml).map_err(HaasStatsError::from)?;
@@ -215,7 +217,39 @@ pub async fn machine_tools_get(
         port,
         endpoint: haas.endpoint(),
         device: Some(device),
-        tools: mtconnect::tool_inventory_report(&streams),
+        tools: mtconnect::tool_inventory_report(&streams, units.as_ref()),
+    }))
+}
+
+#[endpoint {
+    method = GET,
+    path = "/v1/machines/{ip}/events",
+    tags = ["machines"],
+}]
+pub async fn machine_events_get(
+    rqctx: RequestContext<Arc<Context>>,
+    path: Path<MachinePath>,
+    query: Query<MachineQuery>,
+) -> Result<HttpResponseOk<MachineEventsResponse>, HttpError> {
+    let context = rqctx.context();
+    let path = path.into_inner();
+    let query = query.into_inner();
+    let haas = context
+        .haas_client(path.ip.into(), query.port)
+        .map_err(|error| HaasStatsError::MachineUnavailable(error.to_string()))?;
+    let device = resolve_device(context, &haas, query.device).await?;
+    let current_path = format!("/{device}/current");
+    let body = haas.get(&current_path).await.map_err(HaasStatsError::from)?;
+    let xml = String::from_utf8(body).map_err(HaasStatsError::from)?;
+    let streams = mtconnect::parse_streams(&xml).map_err(HaasStatsError::from)?;
+    let port = query.port.unwrap_or(context.config.haas.port);
+
+    Ok(HttpResponseOk(MachineEventsResponse {
+        ip: path.ip,
+        port,
+        endpoint: haas.endpoint(),
+        device: Some(device),
+        events: mtconnect::event_log_report(&streams),
     }))
 }
 

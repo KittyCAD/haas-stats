@@ -514,6 +514,8 @@ pub struct Message {
 pub struct Haas {
     #[serde(rename = "Alarms")]
     pub alarms: Option<Alarms>,
+    #[serde(rename = "EventLogEntries")]
+    pub event_log_entries: Option<EventLogEntries>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -526,6 +528,22 @@ pub struct Alarms {
 pub struct Alarm {
     #[serde(rename = "@alarmNumber")]
     pub alarm_number: u32,
+    #[serde(rename = "@timestamp")]
+    pub timestamp: Timestamp,
+    #[serde(rename = "$text")]
+    pub text: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct EventLogEntries {
+    #[serde(rename = "EventLogEntry")]
+    pub entries: Vec<HaasEventLogEntry>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct HaasEventLogEntry {
+    #[serde(rename = "@id")]
+    pub id: Option<u32>,
     #[serde(rename = "@timestamp")]
     pub timestamp: Timestamp,
     #[serde(rename = "$text")]
@@ -1016,6 +1034,42 @@ pub struct AlarmStatus {
 
 #[derive(Debug, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct EventLogReport {
+    pub creation_time: Timestamp,
+    pub sender: String,
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
+    pub instance_id: u64,
+    pub version: String,
+    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
+    pub buffer_size: u64,
+    pub first_sequence: Sequence,
+    pub last_sequence: Sequence,
+    pub next_sequence: Sequence,
+    pub devices: Vec<DeviceEventLog>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct DeviceEventLog {
+    pub name: String,
+    pub uuid: Option<String>,
+    pub observed_at: Option<Timestamp>,
+    pub sequence: Option<Sequence>,
+    pub events: Vec<EventLogEntry>,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct EventLogEntry {
+    pub index: u32,
+    pub event_id: Option<u32>,
+    pub timestamp: Timestamp,
+    pub message: String,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct ToolInventoryReport {
     pub creation_time: Timestamp,
     pub sender: String,
@@ -1061,6 +1115,17 @@ pub struct ToolEntry {
     pub pocket: Option<i32>,
     pub state: ToolState,
     pub tool_type: Option<String>,
+    pub details: Vec<ToolDetailField>,
+    pub timestamp: Timestamp,
+    pub sequence: Sequence,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
+pub struct ToolDetailField {
+    pub label: String,
+    pub data_item_id: String,
+    pub value: String,
     pub timestamp: Timestamp,
     pub sequence: Sequence,
 }
@@ -1095,12 +1160,12 @@ pub fn status_report(streams: &MtConnectStreams, units: Option<&UnitsMap>) -> St
     }
 }
 
-pub fn tool_inventory_report(streams: &MtConnectStreams) -> ToolInventoryReport {
+pub fn tool_inventory_report(streams: &MtConnectStreams, units: Option<&UnitsMap>) -> ToolInventoryReport {
     let devices = streams
         .streams
         .device_streams
         .iter()
-        .map(device_tool_inventory)
+        .map(|device| device_tool_inventory(device, units))
         .collect();
     ToolInventoryReport {
         creation_time: streams.header.creation_time.clone(),
@@ -1115,7 +1180,63 @@ pub fn tool_inventory_report(streams: &MtConnectStreams) -> ToolInventoryReport 
     }
 }
 
-fn device_tool_inventory(device: &DeviceStream) -> DeviceToolInventory {
+pub fn event_log_report(streams: &MtConnectStreams) -> EventLogReport {
+    let devices = streams.streams.device_streams.iter().map(device_event_log).collect();
+    EventLogReport {
+        creation_time: streams.header.creation_time.clone(),
+        sender: streams.header.sender.clone(),
+        instance_id: streams.header.instance_id,
+        version: streams.header.version.clone(),
+        buffer_size: streams.header.buffer_size,
+        first_sequence: streams.header.first_sequence,
+        last_sequence: streams.header.last_sequence,
+        next_sequence: streams.header.next_sequence,
+        devices,
+    }
+}
+
+fn device_event_log(device: &DeviceStream) -> DeviceEventLog {
+    let Some(event_log_message) = message_by_id(device, "elog") else {
+        return DeviceEventLog {
+            name: device.name.clone(),
+            uuid: device.uuid.clone(),
+            observed_at: None,
+            sequence: None,
+            events: Vec::new(),
+            notes: vec!["No MTConnect event log data item was reported for this device.".to_string()],
+        };
+    };
+    let event_log = &event_log_message.meta;
+
+    let mut notes = Vec::new();
+    let mut events = nested_event_log_entries(event_log_message);
+    if events.is_empty() {
+        let raw = stream_value_text(Some(event_log));
+        let lines = event_log_lines(raw.as_deref());
+        events = fallback_event_log_entries(lines, event_log.timestamp.clone());
+        if !events.is_empty() {
+            notes.push(
+                "MTConnect event log rows did not include per-entry timestamps; using the snapshot timestamp for each row."
+                    .to_string(),
+            );
+        }
+    }
+
+    if events.is_empty() {
+        notes.push("The machine reported an empty event log.".to_string());
+    }
+
+    DeviceEventLog {
+        name: device.name.clone(),
+        uuid: device.uuid.clone(),
+        observed_at: Some(event_log.timestamp.clone()),
+        sequence: Some(event_log.sequence),
+        events,
+        notes,
+    }
+}
+
+fn device_tool_inventory(device: &DeviceStream, units: Option<&UnitsMap>) -> DeviceToolInventory {
     let Some(definition) = ToolTableDefinition::from_device(device) else {
         return DeviceToolInventory {
             name: device.name.clone(),
@@ -1196,6 +1317,7 @@ fn device_tool_inventory(device: &DeviceStream) -> DeviceToolInventory {
             pocket,
             state,
             tool_type,
+            details: tool_detail_fields(device, definition.details, index, units),
             timestamp: timestamped.timestamp.clone(),
             sequence: timestamped.sequence,
         });
@@ -1228,6 +1350,7 @@ struct ToolTableDefinition {
     tool_id: &'static str,
     pocket: &'static str,
     tool_type: &'static str,
+    details: &'static [ToolDetailDefinition],
 }
 
 impl ToolTableDefinition {
@@ -1241,6 +1364,7 @@ impl ToolTableDefinition {
                 tool_id: "toolidlathe",
                 pocket: "pocketlathe",
                 tool_type: "tooltypelathe",
+                details: LATHE_TOOL_DETAIL_DEFINITIONS,
             });
         }
         if has_stream_value(device, "toolid")
@@ -1252,11 +1376,108 @@ impl ToolTableDefinition {
                 tool_id: "toolid",
                 pocket: "pocket",
                 tool_type: "tooltype",
+                details: MILL_TOOL_DETAIL_DEFINITIONS,
             });
         }
         None
     }
 }
+
+#[derive(Clone, Copy)]
+struct ToolDetailDefinition {
+    data_item_id: &'static str,
+    label: &'static str,
+}
+
+const MILL_TOOL_DETAIL_DEFINITIONS: &[ToolDetailDefinition] = &[
+    ToolDetailDefinition {
+        data_item_id: "toolid",
+        label: "Tool asset ID",
+    },
+    ToolDetailDefinition {
+        data_item_id: "pocket",
+        label: "Pocket",
+    },
+    ToolDetailDefinition {
+        data_item_id: "tooltype",
+        label: "Tool type",
+    },
+    ToolDetailDefinition {
+        data_item_id: "toolmaterial",
+        label: "Tool material",
+    },
+    ToolDetailDefinition {
+        data_item_id: "lengthgeo",
+        label: "Length geometry",
+    },
+    ToolDetailDefinition {
+        data_item_id: "lengthwear",
+        label: "Length wear",
+    },
+    ToolDetailDefinition {
+        data_item_id: "diamgeo",
+        label: "Diameter geometry",
+    },
+    ToolDetailDefinition {
+        data_item_id: "diamwear",
+        label: "Diameter wear",
+    },
+    ToolDetailDefinition {
+        data_item_id: "actualdiam",
+        label: "Actual diameter",
+    },
+    ToolDetailDefinition {
+        data_item_id: "approxlength",
+        label: "Approximate length",
+    },
+    ToolDetailDefinition {
+        data_item_id: "approxdiam",
+        label: "Approximate diameter",
+    },
+    ToolDetailDefinition {
+        data_item_id: "toolclearance",
+        label: "Tool clearance",
+    },
+];
+
+const LATHE_TOOL_DETAIL_DEFINITIONS: &[ToolDetailDefinition] = &[
+    ToolDetailDefinition {
+        data_item_id: "toolidlathe",
+        label: "Tool asset ID",
+    },
+    ToolDetailDefinition {
+        data_item_id: "pocketlathe",
+        label: "Pocket",
+    },
+    ToolDetailDefinition {
+        data_item_id: "tooltypelathe",
+        label: "Tool type",
+    },
+    ToolDetailDefinition {
+        data_item_id: "toolmateriallathe",
+        label: "Tool material",
+    },
+    ToolDetailDefinition {
+        data_item_id: "xwear",
+        label: "X geometry wear",
+    },
+    ToolDetailDefinition {
+        data_item_id: "ywear",
+        label: "Y geometry wear",
+    },
+    ToolDetailDefinition {
+        data_item_id: "zwear",
+        label: "Z geometry wear",
+    },
+    ToolDetailDefinition {
+        data_item_id: "diamgeolathe",
+        label: "Diameter geometry",
+    },
+    ToolDetailDefinition {
+        data_item_id: "diamwearlathe",
+        label: "Diameter wear",
+    },
+];
 
 fn station_count(device: &DeviceStream) -> Option<u32> {
     stream_value_by_id(device, "pockets").and_then(stream_value_u32)
@@ -1264,6 +1485,21 @@ fn station_count(device: &DeviceStream) -> Option<u32> {
 
 fn has_stream_value(device: &DeviceStream, data_item_id: &str) -> bool {
     stream_value_by_id(device, data_item_id).is_some()
+}
+
+fn message_by_id<'a>(device: &'a DeviceStream, data_item_id: &str) -> Option<&'a Message> {
+    for component in &device.component_streams {
+        if let Some(events) = &component.events {
+            for item in &events.items {
+                if let StreamData::Message(message) = item {
+                    if message.meta.data_item_id.0 == data_item_id {
+                        return Some(message);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 fn stream_value_by_id<'a>(device: &'a DeviceStream, data_item_id: &str) -> Option<&'a StreamValue> {
@@ -1310,6 +1546,102 @@ fn stream_value_u32(value: &StreamValue) -> Option<u32> {
 fn csv_values(raw: Option<String>) -> Vec<String> {
     raw.map(|value| value.split(',').map(|part| part.trim().to_string()).collect::<Vec<_>>())
         .unwrap_or_default()
+}
+
+fn tool_detail_fields(
+    device: &DeviceStream,
+    definitions: &[ToolDetailDefinition],
+    slot_index: usize,
+    units: Option<&UnitsMap>,
+) -> Vec<ToolDetailField> {
+    definitions
+        .iter()
+        .filter_map(|definition| {
+            let value = stream_value_by_id(device, definition.data_item_id)?;
+            let raw_value = csv_values(stream_value_text(Some(value)));
+            let raw_value = raw_value.get(slot_index)?.trim();
+            if raw_value.is_empty() {
+                return None;
+            }
+
+            Some(ToolDetailField {
+                label: definition.label.to_string(),
+                data_item_id: definition.data_item_id.to_string(),
+                value: render_tool_detail_value(raw_value, value, units),
+                timestamp: value.timestamp.clone(),
+                sequence: value.sequence,
+            })
+        })
+        .collect()
+}
+
+fn render_tool_detail_value(raw_value: &str, stream_value: &StreamValue, units: Option<&UnitsMap>) -> String {
+    if let Ok(number) = raw_value.parse::<f64>() {
+        let mut rendered = format_number(number);
+        if let Some(unit) = lookup_unit(units, &stream_value.data_item_id) {
+            let label = unit_label(unit);
+            if !label.is_empty() {
+                rendered = format!("{rendered} {label}");
+            }
+        }
+        return rendered;
+    }
+
+    raw_value.to_string()
+}
+
+fn event_log_lines(raw: Option<&str>) -> Vec<String> {
+    raw.map(|value| {
+        value
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .filter(|line| !line.eq_ignore_ascii_case("EVENT LOG IS EMPTY"))
+            .map(ToString::to_string)
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn nested_event_log_entries(message: &Message) -> Vec<EventLogEntry> {
+    message
+        .haas
+        .as_ref()
+        .and_then(|haas| haas.event_log_entries.as_ref())
+        .map(|entries| {
+            entries
+                .entries
+                .iter()
+                .filter_map(|entry| {
+                    let text = entry.text.as_deref()?.trim();
+                    if text.is_empty() {
+                        return None;
+                    }
+                    Some((entry.id, entry.timestamp.clone(), text.to_string()))
+                })
+                .enumerate()
+                .map(|(index, (event_id, timestamp, message))| EventLogEntry {
+                    index: (index + 1) as u32,
+                    event_id,
+                    timestamp,
+                    message,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn fallback_event_log_entries(lines: Vec<String>, timestamp: Timestamp) -> Vec<EventLogEntry> {
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, message)| EventLogEntry {
+            index: (index + 1) as u32,
+            event_id: None,
+            timestamp: timestamp.clone(),
+            message,
+        })
+        .collect()
 }
 
 fn parse_i32(value: &str) -> Option<i32> {
@@ -2379,6 +2711,29 @@ mod tests {
 </MTConnectStreams>
 "#;
 
+    const EVENT_LOG_STREAMS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<MTConnectStreams>
+  <Header creationTime="2026-01-30T21:02:32.256Z" sender="NGC" instanceId="1769797550" version="1.2.0.1.2" bufferSize="333" firstSequence="1" lastSequence="42" nextSequence="43"/>
+  <Streams>
+    <DeviceStream name="VF-3SSYT" uuid="000">
+      <ComponentStream component="Controller" componentId="cont1" name="MachineController">
+        <Events>
+          <Message dataItemId="elog" timestamp="2026-01-30T18:25:51.827Z" sequence="42" name="EventLog">
+            <Haas>
+              <EventLogEntries>
+                <EventLogEntry id="1" timestamp="2026-01-30T18:20:01.000Z">Program Started</EventLogEntry>
+                <EventLogEntry id="3" timestamp="2026-01-30T18:22:03.000Z">Feedhold</EventLogEntry>
+                <EventLogEntry id="2" timestamp="2026-01-30T18:25:51.827Z">Program Stopped</EventLogEntry>
+              </EventLogEntries>
+            </Haas>
+          </Message>
+        </Events>
+      </ComponentStream>
+    </DeviceStream>
+  </Streams>
+</MTConnectStreams>
+"#;
+
     const MILL_TOOL_STREAMS_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <MTConnectStreams>
   <Header creationTime="2026-01-30T21:02:32.256Z" sender="NGC" instanceId="1769797550" version="1.2.0.1.2" bufferSize="333" firstSequence="1" lastSequence="2" nextSequence="3"/>
@@ -2535,9 +2890,50 @@ mod tests {
     }
 
     #[test]
+    fn builds_empty_event_log_report() {
+        let streams = parse_streams(STREAMS_XML).expect("streams xml should parse");
+        let report = event_log_report(&streams);
+        let event_log = &report.devices[0];
+
+        assert_eq!(event_log.name, "SMINIMILL");
+        assert_eq!(
+            event_log.observed_at.as_ref().map(|timestamp| timestamp.0.as_str()),
+            Some("2026-01-30T18:25:51.827Z")
+        );
+        assert_eq!(event_log.sequence, Some(Sequence(2)));
+        assert!(event_log.events.is_empty());
+        assert!(
+            event_log
+                .notes
+                .iter()
+                .any(|note| note.contains("reported an empty event log"))
+        );
+    }
+
+    #[test]
+    fn builds_recent_event_log_report() {
+        let streams = parse_streams(EVENT_LOG_STREAMS_XML).expect("event log streams xml should parse");
+        let report = event_log_report(&streams);
+        let event_log = &report.devices[0];
+
+        assert_eq!(event_log.events.len(), 3);
+        assert_eq!(event_log.events[0].index, 1);
+        assert_eq!(event_log.events[0].event_id, Some(1));
+        assert_eq!(event_log.events[0].message, "Program Started");
+        assert_eq!(event_log.events[0].timestamp.0, "2026-01-30T18:20:01.000Z");
+        assert_eq!(event_log.events[1].event_id, Some(3));
+        assert_eq!(event_log.events[1].message, "Feedhold");
+        assert_eq!(event_log.events[1].timestamp.0, "2026-01-30T18:22:03.000Z");
+        assert_eq!(event_log.events[2].event_id, Some(2));
+        assert_eq!(event_log.events[2].message, "Program Stopped");
+        assert_eq!(event_log.events[2].timestamp.0, "2026-01-30T18:25:51.827Z");
+        assert!(event_log.notes.is_empty());
+    }
+
+    #[test]
     fn builds_mill_tool_inventory() {
         let streams = parse_streams(MILL_TOOL_STREAMS_XML).expect("tool streams xml should parse");
-        let report = tool_inventory_report(&streams);
+        let report = tool_inventory_report(&streams, None);
         let inventory = &report.devices[0];
 
         assert_eq!(inventory.table_kind, ToolTableKind::Mill);
@@ -2549,9 +2945,21 @@ mod tests {
         assert_eq!(inventory.tools.len(), 3);
         assert_eq!(inventory.tools[0].tool_id, "3");
         assert_eq!(inventory.tools[0].state, ToolState::Active);
+        assert!(
+            inventory.tools[0]
+                .details
+                .iter()
+                .any(|field| field.data_item_id == "tooltype" && field.value == "DRILL")
+        );
         assert_eq!(inventory.tools[1].tool_id, "4");
         assert_eq!(inventory.tools[1].pocket, Some(1));
         assert_eq!(inventory.tools[1].tool_type.as_deref(), Some("END_MILL"));
+        assert!(
+            inventory.tools[1]
+                .details
+                .iter()
+                .any(|field| field.data_item_id == "pocket" && field.value == "1")
+        );
         assert_eq!(inventory.tools[2].tool_id, "1");
         assert_eq!(inventory.tools[2].pocket, Some(2));
     }
@@ -2559,7 +2967,7 @@ mod tests {
     #[test]
     fn avoids_fake_lathe_inventory_when_tool_table_is_all_zeroes() {
         let streams = parse_streams(LATHE_ZERO_TOOL_STREAMS_XML).expect("lathe streams xml should parse");
-        let report = tool_inventory_report(&streams);
+        let report = tool_inventory_report(&streams, None);
         let inventory = &report.devices[0];
 
         assert_eq!(inventory.table_kind, ToolTableKind::Lathe);

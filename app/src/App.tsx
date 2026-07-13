@@ -1,19 +1,22 @@
 import type { MouseEvent } from 'react'
-import { Activity, AlertTriangle, Gauge, Network, Server, Wrench } from 'lucide-react'
+import { Activity, AlertTriangle, Gauge, History, Network, Server, Wrench } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { fetchMachineDevices, fetchMachines, fetchMachineStatus, fetchMachineTools, triggerDiscoveryScan } from './api'
+import { fetchMachineDevices, fetchMachineEvents, fetchMachines, fetchMachineStatus, fetchMachineTools, triggerDiscoveryScan } from './api'
 import { Badge } from './components/Badge'
 import { Button } from './components/Button'
 import type { CachedMachine } from './api/generated/CachedMachine'
 import type { DiscoveryScanResponse } from './api/generated/DiscoveryScanResponse'
 import type { MachineDevicesResponse } from './api/generated/MachineDevicesResponse'
+import type { MachineEventsResponse } from './api/generated/MachineEventsResponse'
 import type { MachineStatusResponse } from './api/generated/MachineStatusResponse'
 import type { MachineToolsResponse } from './api/generated/MachineToolsResponse'
 import type { AsyncState } from './lib/asyncState'
-import { machinePath, machineToolsPath, parseAppRoute, type AppRoute } from './lib/routing'
+import { machineEventsPath, machinePath, machineToolsPath, parseAppRoute, type AppRoute } from './lib/routing'
 import { machineStatusKey, statusTone, type MachineStatusEntry, type MachineStatusMap } from './lib/status'
 import { MachineDetailPage } from './pages/MachineDetailPage'
+import { MachineEventsPage } from './pages/MachineEventsPage'
+import { MachineToolPage } from './pages/MachineToolPage'
 import { MachineToolsPage } from './pages/MachineToolsPage'
 import { MachinesPage } from './pages/MachinesPage'
 
@@ -31,16 +34,26 @@ export default function App() {
   const [devices, setDevices] = useState<MachineDevicesResponse | null>(null)
   const [status, setStatus] = useState<MachineStatusResponse | null>(null)
   const [tools, setTools] = useState<MachineToolsResponse | null>(null)
+  const [events, setEvents] = useState<MachineEventsResponse | null>(null)
   const [machineStatuses, setMachineStatuses] = useState<MachineStatusMap>({})
   const [detailState, setDetailState] = useState<AsyncState>('idle')
   const [detailError, setDetailError] = useState<string | null>(null)
   const [toolsState, setToolsState] = useState<AsyncState>('idle')
   const [toolsError, setToolsError] = useState<string | null>(null)
+  const [eventsState, setEventsState] = useState<AsyncState>('idle')
+  const [eventsError, setEventsError] = useState<string | null>(null)
   const machineStatusRequestId = useRef(0)
   const detailRequestId = useRef(0)
   const toolsRequestId = useRef(0)
+  const eventsRequestId = useRef(0)
 
-  const selectedIp = route.page === 'machine' || route.page === 'machine_tools' ? route.ip : null
+  const selectedIp =
+    route.page === 'machine' ||
+    route.page === 'machine_tools' ||
+    route.page === 'machine_tool' ||
+    route.page === 'machine_events'
+      ? route.ip
+      : null
   const selectedMachine = useMemo(
     () => machines.find((machine) => machine.ip === selectedIp) ?? null,
     [machines, selectedIp],
@@ -242,6 +255,33 @@ export default function App() {
     }
   }, [])
 
+  const loadEvents = useCallback(async (ip: string | null, machine: CachedMachine | null) => {
+    const requestId = eventsRequestId.current + 1
+    eventsRequestId.current = requestId
+
+    if (!ip) {
+      setEvents(null)
+      setEventsState('idle')
+      setEventsError(null)
+      return
+    }
+
+    setEvents((previous) => (previous?.ip === ip ? previous : null))
+    setEventsState('loading')
+    setEventsError(null)
+
+    try {
+      const response = await fetchMachineEvents(ip, machine?.devices[0]?.name, machine?.port)
+      if (eventsRequestId.current !== requestId) return
+      setEvents(response)
+      setEventsState('ready')
+    } catch (err) {
+      if (eventsRequestId.current !== requestId) return
+      setEventsState('error')
+      setEventsError(errorMessage(err))
+    }
+  }, [])
+
   useEffect(() => {
     const onPopState = () => setRoute(parseAppRoute(window.location.pathname))
     window.addEventListener('popstate', onPopState)
@@ -288,7 +328,7 @@ export default function App() {
   }, [canLoadDetail, loadDetail, selectedIp, selectedMachine])
 
   useEffect(() => {
-    if (route.page !== 'machine_tools') {
+    if (route.page !== 'machine_tools' && route.page !== 'machine_tool') {
       return undefined
     }
     if (!canLoadDetail) return undefined
@@ -311,8 +351,33 @@ export default function App() {
     }
   }, [canLoadDetail, loadTools, route.page, selectedIp, selectedMachine])
 
+  useEffect(() => {
+    if (route.page !== 'machine_events') {
+      return undefined
+    }
+    if (!canLoadDetail) return undefined
+
+    let timeoutId: number | undefined
+    let cancelled = false
+
+    const poll = async () => {
+      await loadEvents(selectedIp, selectedMachine)
+      if (!cancelled && selectedIp) {
+        timeoutId = window.setTimeout(() => void poll(), DETAIL_REFRESH_MS)
+      }
+    }
+
+    void poll()
+
+    return () => {
+      cancelled = true
+      if (timeoutId) window.clearTimeout(timeoutId)
+    }
+  }, [canLoadDetail, loadEvents, route.page, selectedIp, selectedMachine])
+
   const detailPath = selectedIp ? machinePath(selectedIp) : '/'
   const toolsPath = selectedIp ? machineToolsPath(selectedIp) : '/'
+  const eventsPath = selectedIp ? machineEventsPath(selectedIp) : '/'
 
   return (
     <div className="min-h-screen bg-zinc-100 text-zinc-950 dark:bg-zinc-950 dark:text-zinc-50">
@@ -353,6 +418,15 @@ export default function App() {
               >
                 <Wrench aria-hidden="true" className="size-4" />
                 Tools
+              </Button>
+              <Button
+                className="justify-start"
+                href={eventsPath}
+                onClick={(event: MouseEvent<HTMLAnchorElement>) => navigate(event, eventsPath)}
+                variant="ghost"
+              >
+                <History aria-hidden="true" className="size-4" />
+                Events
               </Button>
               <Button
                 className="justify-start"
@@ -408,6 +482,25 @@ export default function App() {
             tools={tools}
             toolsError={toolsError}
             toolsState={toolsState}
+          />
+        ) : route.page === 'machine_tool' ? (
+          <MachineToolPage
+            ip={route.ip}
+            machine={selectedMachine}
+            onNavigate={navigate}
+            toolId={route.toolId}
+            tools={tools}
+            toolsError={toolsError}
+            toolsState={toolsState}
+          />
+        ) : route.page === 'machine_events' ? (
+          <MachineEventsPage
+            events={events}
+            eventsError={eventsError}
+            eventsState={eventsState}
+            ip={route.ip}
+            machine={selectedMachine}
+            onNavigate={navigate}
           />
         ) : (
           <MachinesPage

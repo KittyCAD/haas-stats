@@ -1,5 +1,6 @@
 import type { DiscoveryScanResponse } from './api/generated/DiscoveryScanResponse'
 import type { MachineDevicesResponse } from './api/generated/MachineDevicesResponse'
+import type { MachineEventsResponse } from './api/generated/MachineEventsResponse'
 import type { MachinesResponse } from './api/generated/MachinesResponse'
 import type { MachineStatusResponse } from './api/generated/MachineStatusResponse'
 import type { MachineToolsResponse } from './api/generated/MachineToolsResponse'
@@ -93,4 +94,12 @@ export function fetchMachineTools(ip: string, device?: string, port?: number) {
   if (port) params.set('port', String(port))
   const suffix = params.size ? `?${params}` : ''
   return fetchJson<MachineToolsResponse>(`/v1/machines/${ip}/tools${suffix}`)
+}
+
+export function fetchMachineEvents(ip: string, device?: string, port?: number) {
+  const params = new URLSearchParams()
+  if (device) params.set('device', device)
+  if (port) params.set('port', String(port))
+  const suffix = params.size ? `?${params}` : ''
+  return fetchJson<MachineEventsResponse>(`/v1/machines/${ip}/events${suffix}`)
 }

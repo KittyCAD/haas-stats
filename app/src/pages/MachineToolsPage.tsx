@@ -1,49 +1,24 @@
-import type { MouseEvent } from 'react'
-import { ArrowLeft, CircleDot, Wrench } from 'lucide-react'
+import { useMemo, useState, type MouseEvent } from 'react'
+import { ArrowLeft, CircleDot, History, Wrench } from 'lucide-react'
 
 import { Badge } from '../components/Badge'
 import { Button } from '../components/Button'
 import { DataTable, type DataTableColumn } from '../components/DataTable'
 import { LoadingState } from '../components/LoadingState'
 import { Panel } from '../components/Panel'
+import { QrCode } from '../components/QrCode'
+import { ToolQrDialog } from '../components/ToolQrDialog'
 import type { CachedMachine } from '../api/generated/CachedMachine'
 import type { DeviceToolInventory } from '../api/generated/DeviceToolInventory'
 import type { MachineToolsResponse } from '../api/generated/MachineToolsResponse'
 import type { ToolEntry } from '../api/generated/ToolEntry'
 import type { ToolState } from '../api/generated/ToolState'
 import type { AsyncState } from '../lib/asyncState'
-import { machinePath } from '../lib/routing'
+import { machineEventsPath, machinePath, machineToolPath } from '../lib/routing'
 import { formatTimestamp, machineTitle } from '../lib/status'
+import { toolLabel } from '../lib/tools'
 
 type ToolColumnId = 'pocket' | 'tool' | 'type' | 'state' | 'updated'
-
-const toolColumns: readonly DataTableColumn<ToolEntry, ToolColumnId>[] = [
-  {
-    id: 'pocket',
-    header: 'Pocket',
-    renderCell: (tool) => <span className="font-medium text-zinc-950 dark:text-zinc-50">{pocketLabel(tool)}</span>,
-  },
-  {
-    id: 'tool',
-    header: 'Tool',
-    renderCell: (tool) => <span className="font-mono text-sm font-semibold">T{tool.tool_id}</span>,
-  },
-  {
-    id: 'type',
-    header: 'Type',
-    renderCell: (tool) => tool.tool_type ?? <span className="text-zinc-500 dark:text-zinc-400">Not set</span>,
-  },
-  {
-    id: 'state',
-    header: 'State',
-    renderCell: (tool) => <ToolStateBadge state={tool.state} />,
-  },
-  {
-    id: 'updated',
-    header: 'Updated',
-    renderCell: (tool) => formatTimestamp(tool.timestamp),
-  },
-]
 
 export function MachineToolsPage({
   ip,
@@ -61,8 +36,39 @@ export function MachineToolsPage({
   toolsState: AsyncState
 }) {
   const inventory = selectedInventory(tools)
+  const [expandedQr, setExpandedQr] = useState<string | null>(null)
   const title = machine ? machineTitle(machine) : ip
   const endpoint = tools?.endpoint ?? machine?.endpoint ?? `http://${ip}`
+  const toolColumns = useMemo<readonly DataTableColumn<ToolEntry, ToolColumnId>[]>(
+    () => [
+      {
+        id: 'pocket',
+        header: 'Pocket',
+        renderCell: (tool) => <span className="font-medium text-zinc-950 dark:text-zinc-50">{pocketLabel(tool)}</span>,
+      },
+      {
+        id: 'tool',
+        header: 'Tool',
+        renderCell: (tool) => <ToolIdentifier ip={ip} onExpandQr={setExpandedQr} onNavigate={onNavigate} tool={tool} />,
+      },
+      {
+        id: 'type',
+        header: 'Type',
+        renderCell: (tool) => tool.tool_type ?? <span className="text-zinc-500 dark:text-zinc-400">Not set</span>,
+      },
+      {
+        id: 'state',
+        header: 'State',
+        renderCell: (tool) => <ToolStateBadge state={tool.state} />,
+      },
+      {
+        id: 'updated',
+        header: 'Updated',
+        renderCell: (tool) => formatTimestamp(tool.timestamp),
+      },
+    ],
+    [ip, onNavigate, setExpandedQr],
+  )
 
   return (
     <div className="space-y-4">
@@ -71,7 +77,17 @@ export function MachineToolsPage({
           <ArrowLeft aria-hidden="true" className="size-4" />
           Status
         </Button>
-        {toolsState === 'loading' ? <LoadingState label="Polling tools" /> : null}
+        <div className="flex items-center gap-2">
+          <Button
+            href={machineEventsPath(ip)}
+            onClick={(event: MouseEvent<HTMLAnchorElement>) => onNavigate(event, machineEventsPath(ip))}
+            variant="secondary"
+          >
+            <History aria-hidden="true" className="size-4" />
+            Events
+          </Button>
+          {toolsState === 'loading' ? <LoadingState label="Polling tools" /> : null}
+        </div>
       </div>
 
       {toolsError ? (
@@ -119,6 +135,8 @@ export function MachineToolsPage({
           </div>
         )}
       </Panel>
+
+      {expandedQr ? <ToolQrDialog onClose={() => setExpandedQr(null)} value={expandedQr} /> : null}
     </div>
   )
 }
@@ -143,6 +161,43 @@ function ToolStateBadge({ state }: { state: ToolState }) {
       <CircleDot aria-hidden="true" className="size-3.5" />
       {toolStateLabel(state)}
     </Badge>
+  )
+}
+
+function ToolIdentifier({
+  ip,
+  onExpandQr,
+  onNavigate,
+  tool,
+}: {
+  ip: string
+  onExpandQr: (value: string) => void
+  onNavigate: (event: MouseEvent<HTMLAnchorElement>, path: string) => void
+  tool: ToolEntry
+}) {
+  const payload = toolLabel(tool.tool_id)
+  const path = machineToolPath(ip, payload)
+
+  return (
+    <div className="flex min-w-40 items-center gap-3">
+      <Button
+        aria-label={`Open large QR code for ${payload}`}
+        className="size-16 rounded-lg p-1 hover:bg-zinc-100 dark:hover:bg-zinc-900"
+        onClick={() => onExpandQr(payload)}
+        size="icon"
+        variant="ghost"
+      >
+        <QrCode className="size-14" value={payload} />
+      </Button>
+      <Button
+        className="font-mono text-sm font-semibold text-zinc-950 dark:text-zinc-50"
+        href={path}
+        onClick={(event: MouseEvent<HTMLAnchorElement>) => onNavigate(event, path)}
+        variant="link"
+      >
+        {payload}
+      </Button>
+    </div>
   )
 }
 

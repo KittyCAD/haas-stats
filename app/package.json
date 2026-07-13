@@ -20,6 +20,7 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.2.4",
     "lucide-react": "^0.564.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "tailwind-merge": "^3.5.0"

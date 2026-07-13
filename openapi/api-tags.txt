@@ -5,6 +5,7 @@ discovery_scan                           /v1/discovery/scan
 API operations found with tag "machines"
 OPERATION ID                             URL PATH
 machine_devices_get                      /v1/machines/{ip}/devices
+machine_events_get                       /v1/machines/{ip}/events
 machine_status_get                       /v1/machines/{ip}/status
 machine_tools_get                        /v1/machines/{ip}/tools
 machines_list                            /v1/machines

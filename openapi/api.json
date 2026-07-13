@@ -77,6 +77,51 @@
         ],
         "type": "object"
       },
+      "DeviceEventLog": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventLogEntry"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "observed_at": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            ],
+            "nullable": true
+          },
+          "sequence": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Sequence"
+              }
+            ],
+            "nullable": true
+          },
+          "uuid": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "name",
+          "notes"
+        ],
+        "type": "object"
+      },
       "DeviceStatus": {
         "properties": {
           "alarms": {
@@ -247,6 +292,83 @@
         ],
         "type": "object"
       },
+      "EventLogEntry": {
+        "properties": {
+          "event_id": {
+            "format": "uint32",
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "index": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "timestamp": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "index",
+          "message",
+          "timestamp"
+        ],
+        "type": "object"
+      },
+      "EventLogReport": {
+        "properties": {
+          "buffer_size": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "creation_time": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceEventLog"
+            },
+            "type": "array"
+          },
+          "first_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "instance_id": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "next_sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "buffer_size",
+          "creation_time",
+          "devices",
+          "first_sequence",
+          "instance_id",
+          "last_sequence",
+          "next_sequence",
+          "sender",
+          "version"
+        ],
+        "type": "object"
+      },
       "MachineDevice": {
         "properties": {
           "model": {
@@ -298,6 +420,36 @@
         "required": [
           "devices",
           "endpoint",
+          "ip",
+          "port"
+        ],
+        "type": "object"
+      },
+      "MachineEventsResponse": {
+        "properties": {
+          "device": {
+            "nullable": true,
+            "type": "string"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "events": {
+            "$ref": "#/components/schemas/EventLogReport"
+          },
+          "ip": {
+            "format": "ipv4",
+            "type": "string"
+          },
+          "port": {
+            "format": "uint16",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "endpoint",
+          "events",
           "ip",
           "port"
         ],
@@ -473,8 +625,41 @@
       "Timestamp": {
         "type": "string"
       },
+      "ToolDetailField": {
+        "properties": {
+          "data_item_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "sequence": {
+            "$ref": "#/components/schemas/Sequence"
+          },
+          "timestamp": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data_item_id",
+          "label",
+          "sequence",
+          "timestamp",
+          "value"
+        ],
+        "type": "object"
+      },
       "ToolEntry": {
         "properties": {
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/ToolDetailField"
+            },
+            "type": "array"
+          },
           "pocket": {
             "format": "int32",
             "nullable": true,
@@ -498,6 +683,7 @@
           }
         },
         "required": [
+          "details",
           "sequence",
           "state",
           "timestamp",
@@ -725,6 +911,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MachineDevicesResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/v1/machines/{ip}/events": {
+      "get": {
+        "operationId": "machine_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "format": "ipv4",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "device",
+            "schema": {
+              "nullable": true,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "port",
+            "schema": {
+              "format": "uint16",
+              "minimum": 0,
+              "nullable": true,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineEventsResponse"
                 }
               }
             },
