@@ -20,7 +20,6 @@ from pytest_aiohttp.plugin import AiohttpServer
 from pytest_homeassistant.common import MockConfigEntry, MockUser
 from pytest_homeassistant.typing import WebSocketGenerator
 
-from custom_components.haas_stats._app_kit.version import LOADED_VERSION
 from custom_components.haas_stats.const import CONF_BACKEND_URL, CONF_TOKEN, DOMAIN
 from custom_components.haas_stats.coordinator import HaasConfigEntry
 from custom_components.haas_stats.diagnostics import (
@@ -83,7 +82,7 @@ class Collector:
     alarm_known: bool = True
     alarm: bool = True
     token: str = _TOKEN
-    version: str = LOADED_VERSION
+    version: str = "0.2.0"
     events: list[JsonObjectType] = field(
         default_factory=lambda: [_event("alarm_raised", 1)]
     )
@@ -259,12 +258,12 @@ async def test_native_repair_tracks_fresh_version_evidence(
     issues = ir.async_get(hass)
     issue_id = f"{entry.entry_id}_version_mismatch"
     assert issues.async_get_issue(DOMAIN, issue_id) is None
-    collector.version = "99.0.0"
+    collector.version = "0.2.1"
     await entry.runtime_data.async_refresh()
     issue = issues.async_get_issue(DOMAIN, issue_id)
     assert issue is not None
     assert issue.is_fixable
-    collector.version = LOADED_VERSION
+    collector.version = "0.2.0"
     await entry.runtime_data.async_refresh()
     assert issues.async_get_issue(DOMAIN, issue_id) is None
 
