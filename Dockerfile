@@ -14,11 +14,7 @@ RUN apt-get update && apt-get install -y \
 # Cargo Build Stage
 # ------------------------------------------------------------------------------
 
-FROM node:22-bookworm AS node-build
-
 FROM rust:bookworm AS cargo-build
-
-COPY --from=node-build /usr/local /usr/local
 
 RUN apt-get update && apt-get install -y \
     build-essential \
@@ -29,9 +25,8 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /usr/src/haas-stats
 
-COPY Cargo.toml Cargo.lock build.rs ./
+COPY Cargo.toml Cargo.lock ./
 COPY src ./src
-COPY app ./app
 COPY haas-stats/ui ./haas-stats/ui
 
 ARG BUILD_MODE=debug

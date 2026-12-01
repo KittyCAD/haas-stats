@@ -10,19 +10,16 @@ use crate::{
 };
 
 #[derive(Debug, Clone, JsonSchema, PartialEq, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct Pong {
     pub message: String,
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachinesResponse {
     pub machines: Vec<CachedMachine>,
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DiscoveryScanResponse {
     pub network: String,
     pub scanned: usize,
@@ -31,9 +28,7 @@ pub struct DiscoveryScanResponse {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineDevicesResponse {
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,
     pub port: u16,
     pub endpoint: String,
@@ -52,9 +47,7 @@ impl From<&CachedMachine> for MachineDevicesResponse {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineStatusResponse {
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,
     pub port: u16,
     pub endpoint: String,
@@ -63,9 +56,7 @@ pub struct MachineStatusResponse {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineToolsResponse {
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,
     pub port: u16,
     pub endpoint: String,
@@ -74,9 +65,7 @@ pub struct MachineToolsResponse {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineEventsResponse {
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,
     pub port: u16,
     pub endpoint: String,

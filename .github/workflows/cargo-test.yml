@@ -6,13 +6,6 @@ on:
       - "**.rs"
       - "**.toml"
       - Cargo.lock
-      - app/package.json
-      - app/package-lock.json
-      - app/src/**
-      - app/.storybook/**
-      - app/vite.config.ts
-      - app/tsconfig*.json
-      - app/tailwind.config.ts
       - .github/workflows/cargo-test.yml
       - openapi/**
       - rust-toolchain
@@ -34,12 +27,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: app/package-lock.json
       - name: Install latest rust
         uses: dtolnay/rust-toolchain@stable
       - name: Rust Cache
@@ -50,5 +37,3 @@ jobs:
         env:
           RUST_BACKTRACE: 1
         run: cargo nextest run --locked --all-features
-      - name: Check generated TypeScript bindings
-        run: git diff --exit-code -- app/src/api/generated

@@ -418,7 +418,6 @@ pub struct ScanMachine {
 }
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone, JsonSchema)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct MachineCache {
     pub machines: Vec<CachedMachine>,
 }
@@ -481,15 +480,12 @@ impl MachineCache {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, JsonSchema)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct CachedMachine {
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "string"))]
     pub ip: Ipv4Addr,
     pub port: u16,
     endpoint: String,
     sender: String,
     version: String,
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     instance_id: u64,
     pub devices: Vec<MachineDevice>,
 }

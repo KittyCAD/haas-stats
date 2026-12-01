@@ -238,6 +238,30 @@ async fn reads_shared_telemetry_and_events_through_the_public_http_api() {
     drop(context);
 }
 
+#[tokio::test]
+async fn serves_setup_and_apis_without_the_old_dashboard() {
+    let mut config = ServiceConfig::default();
+    config.server.bind_address.set_port(0);
+    config.server.ingress_peer = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    config.discovery.enabled = false;
+    let (server, _context) = create_server(config, None).await.expect("start collector");
+    let base = format!("http://{}", server.local_addr());
+    let client = Client::new();
+
+    for (path, expected) in [
+        ("/", StatusCode::NOT_FOUND),
+        ("/ui/machines/192.0.2.10", StatusCode::NOT_FOUND),
+        ("/setup", StatusCode::OK),
+        ("/setup/app-kit.css", StatusCode::OK),
+        ("/v1/telemetry", StatusCode::OK),
+        ("/v1/machines", StatusCode::OK),
+    ] {
+        let response = client.get(format!("{base}{path}")).send().await.expect("request");
+        assert_eq!(response.status(), expected, "GET {path}");
+    }
+    server.close().await.expect("close collector");
+}
+
 async fn wait_for_machine(client: &Client, url: &str, matches: impl Fn(&Machine) -> bool) -> Machine {
     timeout(Duration::from_secs(8), async {
         loop {

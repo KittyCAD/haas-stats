@@ -1,14 +1,4 @@
 /target
-/app/dist
-/app/node_modules
-/app/storybook-static
-/app/.storybook/*.d.ts
-/app/.storybook/*.js
-/app/*.tsbuildinfo
-/app/tailwind.config.d.ts
-/app/tailwind.config.js
-/app/vite.config.d.ts
-/app/vite.config.js
 /.venv/
 /.pytest_cache/
 /.ruff_cache/
