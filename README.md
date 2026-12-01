@@ -40,10 +40,9 @@ history shown in the dashboard.
 For a collector on another host, configure `telemetry.token_file` and use
 Bearer authentication over a trusted connection. The API is described by
 [OpenAPI](openapi/api.json). The standalone image is
-`ghcr.io/kittycad/haas-stats-collector:0.1.0`.
+`ghcr.io/kittycad/haas-stats-collector:0.2.0`.
 
 The `probe`, `current`, `sample`, `doctor`, and `scan` CLI commands can also
-talk to a machine directly. To include the original dashboard during a pilot,
-enable `server.legacy_api` on a loopback listener and open `/`.
+talk to a machine directly.
 
 Unofficial project. [Haas MTConnect setup](https://www.haascnc.com/service/troubleshooting-and-how-to/how-to/machine-data-collection---ngc.html).

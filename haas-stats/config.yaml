@@ -1,5 +1,5 @@
 name: Haas Stats
-version: "0.1.0"
+version: "0.2.0"
 slug: haas_stats
 description: Read-only Haas NGC telemetry
 url: https://github.com/KittyCAD/haas-stats

@@ -9,5 +9,3 @@ pub mod mtconnect;
 pub mod output;
 pub mod scan;
 pub mod server;
-#[cfg(feature = "ts-rs-export")]
-pub mod ts_export;

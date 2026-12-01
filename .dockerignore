@@ -1,9 +1,6 @@
 .cache
 .git
 .github
-app/dist
-app/node_modules
-app/storybook-static
 target
 .venv
 .pytest_cache

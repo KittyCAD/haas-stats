@@ -82,7 +82,7 @@ class Collector:
     alarm_known: bool = True
     alarm: bool = True
     token: str = _TOKEN
-    version: str = "0.1.0"
+    version: str = "0.2.0"
     events: list[JsonObjectType] = field(
         default_factory=lambda: [_event("alarm_raised", 1)]
     )
@@ -258,12 +258,12 @@ async def test_native_repair_tracks_fresh_version_evidence(
     issues = ir.async_get(hass)
     issue_id = f"{entry.entry_id}_version_mismatch"
     assert issues.async_get_issue(DOMAIN, issue_id) is None
-    collector.version = "0.1.1"
+    collector.version = "0.2.1"
     await entry.runtime_data.async_refresh()
     issue = issues.async_get_issue(DOMAIN, issue_id)
     assert issue is not None
     assert issue.is_fixable
-    collector.version = "0.1.0"
+    collector.version = "0.2.0"
     await entry.runtime_data.async_refresh()
     assert issues.async_get_issue(DOMAIN, issue_id) is None
 

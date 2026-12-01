@@ -745,7 +745,6 @@ impl<'de> Deserialize<'de> for DataItemId {
 }
 
 #[derive(Debug, Clone, Copy, JsonSchema, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(type = "number"))]
 pub struct Sequence(pub u64);
 
 impl std::fmt::Display for Sequence {
@@ -766,7 +765,6 @@ impl<'de> Deserialize<'de> for Sequence {
 }
 
 #[derive(Debug, Clone, JsonSchema, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS), ts(type = "string"))]
 pub struct Timestamp(pub String);
 
 impl std::fmt::Display for Timestamp {
@@ -947,14 +945,11 @@ impl MtConnectErrorDocument {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct StatusReport {
     pub creation_time: Timestamp,
     pub sender: String,
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub instance_id: u64,
     pub version: String,
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub buffer_size: u64,
     pub first_sequence: Sequence,
     pub last_sequence: Sequence,
@@ -1002,7 +997,6 @@ impl StatusReport {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DeviceStatus {
     pub name: String,
     pub uuid: Option<String>,
@@ -1015,7 +1009,6 @@ pub struct DeviceStatus {
 }
 
 #[derive(Debug, JsonSchema, Serialize, Clone)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct StatusField {
     pub label: String,
     pub data_item_id: String,
@@ -1025,7 +1018,6 @@ pub struct StatusField {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct AlarmStatus {
     pub alarm_number: u32,
     pub timestamp: Timestamp,
@@ -1033,14 +1025,11 @@ pub struct AlarmStatus {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct EventLogReport {
     pub creation_time: Timestamp,
     pub sender: String,
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub instance_id: u64,
     pub version: String,
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub buffer_size: u64,
     pub first_sequence: Sequence,
     pub last_sequence: Sequence,
@@ -1049,7 +1038,6 @@ pub struct EventLogReport {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DeviceEventLog {
     pub name: String,
     pub uuid: Option<String>,
@@ -1060,7 +1048,6 @@ pub struct DeviceEventLog {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct EventLogEntry {
     pub index: u32,
     pub event_id: Option<u32>,
@@ -1069,14 +1056,11 @@ pub struct EventLogEntry {
 }
 
 #[derive(Debug, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct ToolInventoryReport {
     pub creation_time: Timestamp,
     pub sender: String,
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub instance_id: u64,
     pub version: String,
-    #[cfg_attr(feature = "ts-rs-export", ts(type = "number"))]
     pub buffer_size: u64,
     pub first_sequence: Sequence,
     pub last_sequence: Sequence,
@@ -1085,7 +1069,6 @@ pub struct ToolInventoryReport {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DeviceToolInventory {
     pub name: String,
     pub uuid: Option<String>,
@@ -1101,7 +1084,6 @@ pub struct DeviceToolInventory {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub enum ToolTableKind {
     Mill,
     Lathe,
@@ -1109,7 +1091,6 @@ pub enum ToolTableKind {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct ToolEntry {
     pub tool_id: String,
     pub pocket: Option<i32>,
@@ -1121,7 +1102,6 @@ pub struct ToolEntry {
 }
 
 #[derive(Debug, Clone, JsonSchema, Serialize)]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct ToolDetailField {
     pub label: String,
     pub data_item_id: String,
@@ -1132,7 +1112,6 @@ pub struct ToolDetailField {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub enum ToolState {
     InPocket,
     Active,

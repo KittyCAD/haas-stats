@@ -27,9 +27,6 @@ pub fn all_endpoints(legacy_api: bool) -> impl Iterator<Item = dropshot::ApiEndp
         telemetry_events_get.into(),
     ];
     let legacy = [
-        app::app_get.into(),
-        app::app_route_get.into(),
-        app::assets_get.into(),
         machines_list.into(),
         discovery_scan.into(),
         machine_devices_get.into(),

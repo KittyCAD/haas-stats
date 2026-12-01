@@ -47,23 +47,19 @@
   in {
     devShells = forAllSystems ({pkgs, ...}: {
       default = pkgs.mkShell {
-        packages =
-          (with pkgs; [
-            rustToolchain
-            nightlyRustfmt
-            cargo-sort
-            cargo-nextest
-            nodejs_22
-            python314
-            uv
-            actionlint
-            toml-cli
-            openssl
-            postgresql
-            pkg-config
-          ])
-          ++ pkgs.lib.optionals pkgs.stdenv.isDarwin (with pkgs; [
-            ]);
+        packages = with pkgs; [
+          rustToolchain
+          nightlyRustfmt
+          cargo-sort
+          cargo-nextest
+          python314
+          uv
+          actionlint
+          toml-cli
+          openssl
+          postgresql
+          pkg-config
+        ];
 
         RUSTFMT = "${pkgs.nightlyRustfmt}/bin/rustfmt";
       };
