@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::{
     machine::MachineDevice,
-    mtconnect::{EventLogReport, StatusReport, ToolInventoryReport},
+    mtconnect::{DeviceEventLog, DeviceStatus, DeviceToolInventory, EventLogReport, StatusReport, ToolInventoryReport},
     scan::CachedMachine,
 };
 
@@ -82,4 +82,58 @@ pub struct MachineEventsResponse {
     pub endpoint: String,
     pub device: Option<String>,
     pub events: EventLogReport,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct TelemetryResponse {
+    pub version: String,
+    pub machines: Vec<TelemetryMachine>,
+}
+
+#[derive(Debug, Clone, JsonSchema, Serialize)]
+pub struct TelemetryMachine {
+    pub id: String,
+    pub name: String,
+    pub model: Option<String>,
+    pub serial_number: Option<String>,
+    pub available: bool,
+    /// Last successful read by the collector, in UTC (RFC 3339).
+    pub last_seen: Option<String>,
+    /// Whether the current poll reported the alarm feed.
+    pub alarm_status_known: bool,
+    pub status: Option<DeviceStatus>,
+    pub tools: Option<DeviceToolInventory>,
+    pub events: Option<DeviceEventLog>,
+}
+
+#[derive(Debug, Clone, JsonSchema, Serialize)]
+pub struct TelemetryEvent {
+    /// Opaque cursor for continuing after this event.
+    pub id: String,
+    pub machine_id: String,
+    #[serde(rename = "type")]
+    pub kind: TelemetryEventKind,
+    /// Time the collector received the observation, in UTC (RFC 3339).
+    pub recorded_at: String,
+    /// Controller timestamp when known, in UTC (RFC 3339).
+    pub observed_at: Option<String>,
+    pub alarm_number: Option<u32>,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, JsonSchema, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TelemetryEventKind {
+    AlarmRaised,
+    AlarmCleared,
+    CycleCompleted,
+}
+
+#[derive(Debug, JsonSchema, Serialize)]
+pub struct TelemetryEventsResponse {
+    pub events: Vec<TelemetryEvent>,
+    pub next_cursor: String,
+    pub has_more: bool,
+    /// The cursor predates retained history or belongs to an earlier server process.
+    pub gap: bool,
 }

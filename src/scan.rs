@@ -135,10 +135,8 @@ async fn scan_host_inner(settings: ClientSettings, ip: Ipv4Addr, diagnose_failur
     let body = match haas.get("/").await {
         Ok(body) => body,
         Err(err) => {
-            if diagnose_failure {
-                if let Some(diagnosis) = detect_mdc_on_mtconnect_port(settings, ip).await {
-                    bail!("{err}; {diagnosis}");
-                }
+            if diagnose_failure && let Some(diagnosis) = detect_mdc_on_mtconnect_port(settings, ip).await {
+                bail!("{err}; {diagnosis}");
             }
             return Err(err.into());
         }

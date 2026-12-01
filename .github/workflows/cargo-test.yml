@@ -28,13 +28,14 @@ concurrency:
 jobs:
   cargotest:
     name: cargo test
-    runs-on: "runs-on=${{ github.run_id }}/runner=16cpu-linux-x64/image=ubuntu24-full-x64"
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: runs-on/action@v2
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
           cache: npm
@@ -48,6 +49,6 @@ jobs:
       - name: Run cargo tests
         env:
           RUST_BACKTRACE: 1
-        run: cargo nextest run --all-features
+        run: cargo nextest run --locked --all-features
       - name: Check generated TypeScript bindings
         run: git diff --exit-code -- app/src/api/generated

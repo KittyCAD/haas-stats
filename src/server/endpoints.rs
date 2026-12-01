@@ -1,6 +1,7 @@
 use std::{net::Ipv4Addr, sync::Arc};
 
-use dropshot::{HttpError, HttpResponseOk, Path, Query, RequestContext, endpoint};
+use dropshot::{ClientErrorStatusCode, HttpError, HttpResponseOk, Path, Query, RequestContext, endpoint};
+use http::header;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -9,28 +10,35 @@ use crate::{
     machine::MachineDevice,
     models::{
         DiscoveryScanResponse, MachineDevicesResponse, MachineEventsResponse, MachineStatusResponse,
-        MachineToolsResponse, MachinesResponse, Pong,
+        MachineToolsResponse, MachinesResponse, Pong, TelemetryEventsResponse, TelemetryResponse,
     },
     mtconnect,
     scan::CachedMachine,
     server::{app, context::Context},
 };
 
-pub fn all_endpoints() -> impl Iterator<Item = dropshot::ApiEndpoint<Arc<Context>>> {
-    [
+pub fn all_endpoints(legacy_api: bool) -> impl Iterator<Item = dropshot::ApiEndpoint<Arc<Context>>> {
+    let core = [
+        app::setup_get.into(),
+        app::setup_asset_get.into(),
+        get_schema.into(),
+        ping.into(),
+        telemetry_get.into(),
+        telemetry_events_get.into(),
+    ];
+    let legacy = [
         app::app_get.into(),
         app::app_route_get.into(),
         app::assets_get.into(),
-        get_schema.into(),
-        ping.into(),
         machines_list.into(),
         discovery_scan.into(),
         machine_devices_get.into(),
         machine_status_get.into(),
         machine_tools_get.into(),
         machine_events_get.into(),
-    ]
-    .into_iter()
+    ];
+    core.into_iter()
+        .chain(legacy_api.then_some(legacy).into_iter().flatten())
 }
 
 #[endpoint {
@@ -51,6 +59,89 @@ pub async fn ping(_rqctx: RequestContext<Arc<Context>>) -> Result<HttpResponseOk
     Ok(HttpResponseOk(Pong {
         message: "pong".to_string(),
     }))
+}
+
+/// Read the latest collector snapshots for all enrolled machines.
+///
+/// With a configured read token, send it in the Authorization Bearer header.
+/// An unavailable machine may retain its last snapshot. Check availability and
+/// last_seen before using that snapshot as live telemetry.
+#[endpoint {
+    method = GET,
+    path = "/v1/telemetry",
+    tags = ["telemetry"],
+}]
+pub async fn telemetry_get(
+    rqctx: RequestContext<Arc<Context>>,
+) -> Result<HttpResponseOk<TelemetryResponse>, HttpError> {
+    authorize_telemetry(&rqctx)?;
+    Ok(HttpResponseOk(rqctx.context().telemetry.snapshot().await))
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TelemetryEventsQuery {
+    /// Continue after a cursor returned by a previous page.
+    pub after: Option<String>,
+    /// Page size from 1 to 500. Defaults to 100.
+    #[schemars(range(min = 1, max = 500))]
+    pub limit: Option<usize>,
+}
+
+/// Read observed alarm and cycle transitions from the collector's recent history.
+///
+/// With a configured read token, send it in the Authorization Bearer header.
+/// Without a cursor the response contains the newest page. For subsequent
+/// requests, supply next_cursor as after and continue until has_more is false.
+/// Check gap for a discontinuity caused by a server restart or expired history.
+#[endpoint {
+    method = GET,
+    path = "/v1/telemetry/events",
+    tags = ["telemetry"],
+}]
+pub async fn telemetry_events_get(
+    rqctx: RequestContext<Arc<Context>>,
+    query: Query<TelemetryEventsQuery>,
+) -> Result<HttpResponseOk<TelemetryEventsResponse>, HttpError> {
+    authorize_telemetry(&rqctx)?;
+    let query = query.into_inner();
+    let limit = query.limit.unwrap_or(100);
+    if !(1..=500).contains(&limit) {
+        return Err(HttpError::for_bad_request(
+            None,
+            "limit must be between 1 and 500".to_string(),
+        ));
+    }
+    let response = rqctx
+        .context()
+        .telemetry
+        .events(query.after.as_deref(), limit)
+        .await
+        .map_err(|error| HttpError::for_bad_request(None, error.to_string()))?;
+    Ok(HttpResponseOk(response))
+}
+
+fn authorize_telemetry(rqctx: &RequestContext<Arc<Context>>) -> Result<(), HttpError> {
+    let provided = rqctx
+        .request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok());
+    if rqctx
+        .context()
+        .telemetry
+        .allows(rqctx.request.remote_addr().ip(), provided)
+    {
+        return Ok(());
+    }
+    let mut error = HttpError::for_client_error(
+        None,
+        ClientErrorStatusCode::UNAUTHORIZED,
+        "telemetry requires a valid bearer token on this listener".to_string(),
+    );
+    error
+        .add_header(header::WWW_AUTHENTICATE, "Bearer")
+        .map_err(|error| HttpError::for_internal_error(error.to_string()))?;
+    Err(error)
 }
 
 #[endpoint {

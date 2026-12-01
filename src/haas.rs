@@ -126,18 +126,32 @@ impl HaasClient {
     }
 
     pub async fn discover_devices(&self) -> Result<Vec<String>> {
+        Ok(self.fetch_devices().await?.device_names())
+    }
+
+    pub async fn fetch_devices(&self) -> Result<mtconnect::MtConnectDevices> {
         let body = self.get("/").await?;
         let body = String::from_utf8(body)?;
-        let devices = mtconnect::parse_devices(&body)?;
-        Ok(devices.device_names())
+        Ok(mtconnect::parse_devices(&body)?)
     }
 
     pub async fn fetch_units(&self, device_name: &str) -> Result<mtconnect::UnitsMap> {
-        let path = format!("/{device_name}/probe");
+        let devices = self.fetch_probe(device_name).await?;
+        Ok(mtconnect::collect_units(&devices))
+    }
+
+    pub async fn fetch_probe(&self, device_name: &str) -> Result<mtconnect::MtConnectDevices> {
+        let path = format!("/{}/probe", percent_encode_query_value(device_name));
         let body = self.get(&path).await?;
         let xml = String::from_utf8(body)?;
-        let devices = mtconnect::parse_devices(&xml)?;
-        Ok(mtconnect::collect_units(&devices))
+        Ok(mtconnect::parse_devices(&xml)?)
+    }
+
+    pub async fn fetch_current(&self, device_name: &str) -> Result<mtconnect::MtConnectStreams> {
+        let path = format!("/{}/current", percent_encode_query_value(device_name));
+        let body = self.get(&path).await?;
+        let xml = String::from_utf8(body)?;
+        mtconnect::parse_streams(&xml).map_err(HaasError::ParseStreams)
     }
 
     pub fn endpoint(&self) -> String {
@@ -157,6 +171,8 @@ pub enum HaasError {
     Utf8(#[from] std::string::FromUtf8Error),
     #[error("failed to parse MTConnect devices")]
     ParseDevices(#[from] quick_xml::DeError),
+    #[error("failed to parse MTConnect stream")]
+    ParseStreams(#[source] quick_xml::DeError),
 }
 
 #[derive(Debug, Error)]

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Haas Stats setup</title>
+  <link rel="stylesheet" href="./setup/app-kit.css">
+  <link rel="stylesheet" href="./setup/setup.css">
+  <script type="module" src="./setup/setup.js"></script>
+</head>
+<body data-version="APP_VERSION" data-enrolled="ENROLLED_MACHINES" data-online="ONLINE_MACHINES">
+  <header id="app-header"></header>
+  <main class="setup">
+    <h1>Collector setup</h1>
+    <section class="collector-status" aria-labelledby="collector-heading">
+      <div class="collector-heading">
+        <h2 id="collector-heading">Machine connections</h2>
+        <p id="connection-status"><strong>ONLINE_MACHINES</strong> of ENROLLED_MACHINES online</p>
+      </div>
+      <a class="refresh-link" href="./setup">Refresh</a>
+    </section>
+    <ol class="setup-steps">
+      <li>
+        <h2>Add machines</h2>
+        <p>Open the Haas Stats app’s <strong>Configuration</strong> tab. Give each machine a permanent ID, name, and IP address. Save and restart the app.</p>
+      </li>
+      <li>
+        <h2>Pair the integration</h2>
+        <p>Install Haas Stats from <strong>Marketplace</strong>. Then confirm the discovered integration under <strong>Devices &amp; services</strong>.</p>
+      </li>
+    </ol>
+  </main>
+  <footer id="app-footer"></footer>
+</body>
+</html>

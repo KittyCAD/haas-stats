@@ -1,0 +1,40 @@
+blueprint:
+  name: Haas cycle completed
+  description: Notify when the collector observes a completed cycle. Use this for machines where you want a heads-up between cycles.
+  domain: automation
+  source_url: https://github.com/KittyCAD/haas-stats/blob/main/blueprints/automation/haas_stats/cycle_completed.yaml
+  input:
+    machine_events:
+      name: Machine events
+      selector:
+        entity:
+          filter:
+            - integration: haas_stats
+              domain: event
+    notify_actions:
+      name: Notification actions
+      description: Choose a phone or another notification action. Use {{ title }} and {{ message }} in its fields.
+      selector:
+        action:
+
+triggers:
+  - trigger: state
+    entity_id: !input machine_events
+    to:
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state is not none
+         and trigger.to_state.state not in ['unknown', 'unavailable']
+         and trigger.to_state.attributes.get('event_type') == 'cycle_completed' }}
+
+actions:
+  - variables:
+      machine_name: "{{ device_attr(trigger.entity_id, 'name_by_user') or device_attr(trigger.entity_id, 'name') or 'Haas machine' }}"
+      title: "{{ machine_name }} finished a cycle"
+      message: "{{ machine_name }} reported a completed cycle."
+  - sequence: !input notify_actions
+
+mode: queued
+max: 10

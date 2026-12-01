@@ -52,6 +52,11 @@
             rustToolchain
             nightlyRustfmt
             cargo-sort
+            cargo-nextest
+            nodejs_22
+            python314
+            uv
+            actionlint
             toml-cli
             openssl
             postgresql

@@ -15,3 +15,8 @@ OPERATION ID                             URL PATH
 get_schema                               /openapi.json
 ping                                     /ping
 
+API operations found with tag "telemetry"
+OPERATION ID                             URL PATH
+telemetry_events_get                     /v1/telemetry/events
+telemetry_get                            /v1/telemetry
+

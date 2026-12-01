@@ -1,0 +1,16 @@
+[server]
+bind_address = "127.0.0.1:8080"
+legacy_api = false
+
+[discovery]
+enabled = false
+
+[telemetry]
+poll_interval_secs = 10
+# Set token_file to an owner-readable file for remote clients.
+# token_file = "/path/to/read-token"
+
+[[telemetry.machines]]
+id = "mill-01"
+name = "Mill 01"
+address = "192.0.2.10"

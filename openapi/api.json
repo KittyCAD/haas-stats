@@ -622,6 +622,160 @@
         ],
         "type": "object"
       },
+      "TelemetryEvent": {
+        "properties": {
+          "alarm_number": {
+            "format": "uint32",
+            "minimum": 0,
+            "nullable": true,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Opaque cursor for continuing after this event.",
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "message": {
+            "nullable": true,
+            "type": "string"
+          },
+          "observed_at": {
+            "description": "Controller timestamp when known, in UTC (RFC 3339).",
+            "nullable": true,
+            "type": "string"
+          },
+          "recorded_at": {
+            "description": "Time the collector received the observation, in UTC (RFC 3339).",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TelemetryEventKind"
+          }
+        },
+        "required": [
+          "id",
+          "machine_id",
+          "recorded_at",
+          "type"
+        ],
+        "type": "object"
+      },
+      "TelemetryEventKind": {
+        "enum": [
+          "alarm_raised",
+          "alarm_cleared",
+          "cycle_completed"
+        ],
+        "type": "string"
+      },
+      "TelemetryEventsResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryEvent"
+            },
+            "type": "array"
+          },
+          "gap": {
+            "description": "The cursor predates retained history or belongs to an earlier server process.",
+            "type": "boolean"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "gap",
+          "has_more",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "TelemetryMachine": {
+        "properties": {
+          "alarm_status_known": {
+            "description": "Whether the current poll reported the alarm feed.",
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "events": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeviceEventLog"
+              }
+            ],
+            "nullable": true
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_seen": {
+            "description": "Last successful read by the collector, in UTC (RFC 3339).",
+            "nullable": true,
+            "type": "string"
+          },
+          "model": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "serial_number": {
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeviceStatus"
+              }
+            ],
+            "nullable": true
+          },
+          "tools": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeviceToolInventory"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "alarm_status_known",
+          "available",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TelemetryResponse": {
+        "properties": {
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryMachine"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machines",
+          "version"
+        ],
+        "type": "object"
+      },
       "Timestamp": {
         "type": "string"
       },
@@ -1092,6 +1246,85 @@
           "machines"
         ]
       }
+    },
+    "/v1/telemetry": {
+      "get": {
+        "description": "With a configured read token, send it in the Authorization Bearer header. An unavailable machine may retain its last snapshot. Check availability and last_seen before using that snapshot as live telemetry.",
+        "operationId": "telemetry_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read the latest collector snapshots for all enrolled machines.",
+        "tags": [
+          "telemetry"
+        ]
+      }
+    },
+    "/v1/telemetry/events": {
+      "get": {
+        "description": "With a configured read token, send it in the Authorization Bearer header. Without a cursor the response contains the newest page. For subsequent requests, supply next_cursor as after and continue until has_more is false. Check gap for a discontinuity caused by a server restart or expired history.",
+        "operationId": "telemetry_events_get",
+        "parameters": [
+          {
+            "description": "Continue after a cursor returned by a previous page.",
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "nullable": true,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size from 1 to 500. Defaults to 100.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "uint",
+              "maximum": 500,
+              "minimum": 1,
+              "nullable": true,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryEventsResponse"
+                }
+              }
+            },
+            "description": "successful operation"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "summary": "Read observed alarm and cycle transitions from the collector's recent history.",
+        "tags": [
+          "telemetry"
+        ]
+      }
     }
   },
   "tags": [
@@ -1103,6 +1336,9 @@
     },
     {
       "name": "meta"
+    },
+    {
+      "name": "telemetry"
     }
   ]
 }

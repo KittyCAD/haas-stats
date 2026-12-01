@@ -1,0 +1,45 @@
+blueprint:
+  name: Haas machine disconnected
+  description: Notify when a previously connected control stops responding. Choose machines expected to stay online.
+  domain: automation
+  source_url: https://github.com/KittyCAD/haas-stats/blob/main/blueprints/automation/haas_stats/connection_lost.yaml
+  input:
+    online_entity:
+      name: Machine connectivity sensor
+      selector:
+        entity:
+          filter:
+            - integration: haas_stats
+              domain: binary_sensor
+              device_class: connectivity
+    delay_minutes:
+      name: Minutes offline
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: minutes
+          mode: box
+    notify_actions:
+      name: Notification actions
+      description: Choose notification actions and use {{ title }} and {{ message }} in their fields.
+      selector:
+        action:
+
+triggers:
+  - trigger: state
+    entity_id: !input online_entity
+    from: "on"
+    to: "off"
+    for:
+      minutes: !input delay_minutes
+
+actions:
+  - variables:
+      machine_name: "{{ device_attr(trigger.entity_id, 'name_by_user') or device_attr(trigger.entity_id, 'name') or 'Haas machine' }}"
+      title: "{{ machine_name }} is offline"
+      message: "The collector lost its connection to {{ machine_name }}. Its current machine state is unknown."
+  - sequence: !input notify_actions
+
+mode: single

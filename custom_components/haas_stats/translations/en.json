@@ -1,0 +1,103 @@
+{
+  "title": "Haas Stats",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Connect Haas Stats",
+        "menu_options": {
+          "app": "Home Assistant app",
+          "standalone": "Standalone collector"
+        }
+      },
+      "app": {
+        "title": "Find the Haas Stats app",
+        "description": "Install and start the Haas Stats app, then try again."
+      },
+      "hassio_confirm": {
+        "title": "Connect the Haas Stats app",
+        "description": "Add the machines enrolled in the discovered app."
+      },
+      "standalone": {
+        "title": "Connect a standalone collector",
+        "data": {
+          "backend_url": "Collector URL",
+          "token": "Read token"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Replace the collector credential",
+        "data": {
+          "backend_url": "Collector URL",
+          "token": "Read token"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the collector connection",
+        "data": {
+          "backend_url": "Collector URL",
+          "token": "Read token"
+        }
+      }
+    },
+    "error": {
+      "app_not_found": "The Haas Stats app has not announced its connection yet.",
+      "cannot_connect": "Could not read the collector. Check its address and status.",
+      "invalid_auth": "The collector did not accept its read token.",
+      "invalid_url": "Enter an HTTP or HTTPS origin without a path or credentials.",
+      "multiple_apps": "More than one Haas Stats app announced itself. Choose a discovered entry.",
+      "supervisor_required": "App pairing requires Home Assistant Supervisor.",
+      "supervisor_unavailable": "Could not reach Home Assistant Supervisor."
+    },
+    "abort": {
+      "already_configured": "This collector is already connected.",
+      "app_managed": "The Home Assistant app manages this connection.",
+      "invalid_discovery": "The discovered app connection could not be verified.",
+      "reauth_successful": "The collector credential was updated.",
+      "reconfigure_successful": "The collector connection was updated.",
+      "single_instance_allowed": "Only one Haas Stats collector can be connected.",
+      "unique_id_mismatch": "The discovered app does not match this integration."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "alarm_active": { "name": "Alarm active" },
+      "online": { "name": "Online" }
+    },
+    "event": {
+      "machine_events": {
+        "name": "Machine events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "alarm_cleared": "Alarm cleared",
+              "alarm_raised": "Alarm raised",
+              "cycle_completed": "Cycle completed"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "controller_mode": { "name": "Controller mode" },
+      "current_cycle": { "name": "Current cycle" },
+      "cycle_remaining": { "name": "Cycle remaining" },
+      "execution": { "name": "Execution" },
+      "feedrate_override": { "name": "Feedrate override" },
+      "last_cycle": { "name": "Last cycle" },
+      "last_seen": { "name": "Last seen" },
+      "m30_counter_1": { "name": "M30 counter 1" },
+      "m30_counter_2": { "name": "M30 counter 2" },
+      "machine_runtime": { "name": "Machine runtime" },
+      "program": { "name": "Program" },
+      "rapid_override": { "name": "Rapid override" },
+      "spindle_override": { "name": "Spindle override" },
+      "spindle_speed": { "name": "Spindle speed" }
+    }
+  },
+  "issues": {
+    "version_mismatch": {
+      "title": "Haas Stats versions differ"
+    }
+  }
+}

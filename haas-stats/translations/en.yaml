@@ -1,0 +1,23 @@
+configuration:
+  poll_interval_secs:
+    name: Poll interval
+    description: Seconds between reads of each machine.
+  machines:
+    name: Machines
+    description: Use a permanent ID for each machine. Change its address here when it moves.
+    fields:
+      id:
+        name: Machine ID
+        description: A short permanent identifier, such as mill-01.
+      name:
+        name: Name
+        description: The name shown in Home Assistant and the local API.
+      address:
+        name: Address
+        description: The machine's IPv4 or IPv6 address.
+      port:
+        name: Port
+        description: The control's MTConnect port. Haas defaults to 8082.
+      device:
+        name: MTConnect device
+        description: Supply a device name when the agent advertises more than one.
