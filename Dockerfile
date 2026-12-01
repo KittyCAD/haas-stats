@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y \
 # Cargo Build Stage
 # ------------------------------------------------------------------------------
 
-FROM node:22-bookworm AS node-build
+FROM node:25-bookworm AS node-build
 
 FROM rust:bookworm AS cargo-build
 
