@@ -10,7 +10,7 @@ image: ghcr.io/kittycad/haas-stats-collector
 startup: application
 boot: auto
 backup: cold
-init: false
+init: true
 ingress: true
 ingress_port: 8080
 ingress_entry: /setup
