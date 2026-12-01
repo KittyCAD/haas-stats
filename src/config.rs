@@ -1,4 +1,8 @@
-use std::{env, net::SocketAddr, path::Path};
+use std::{
+    env,
+    net::{IpAddr, SocketAddr},
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -13,6 +17,7 @@ pub struct ServiceConfig {
     pub server: ServerConfig,
     pub haas: HaasConfig,
     pub discovery: DiscoveryConfig,
+    pub telemetry: TelemetryConfig,
 }
 
 impl ServiceConfig {
@@ -34,6 +39,12 @@ impl ServiceConfig {
             self.server.bind_address = bind_address
                 .parse()
                 .context("HAAS_STATS_BIND_ADDRESS must be a socket address")?;
+        }
+        if let Some(path) = env::var_os("HAAS_STATS_TOKEN_FILE") {
+            self.telemetry.token_file = Some(PathBuf::from(path));
+        }
+        if let Ok(enabled) = env::var("HAAS_STATS_LEGACY_API") {
+            self.server.legacy_api = parse_bool_env("HAAS_STATS_LEGACY_API", &enabled)?;
         }
         if let Ok(port) = env::var("HAAS_PORT") {
             self.haas.port = port.parse().context("HAAS_PORT must be a TCP port")?;
@@ -117,14 +128,45 @@ impl ServiceConfig {
 #[serde(default)]
 pub struct ServerConfig {
     pub bind_address: SocketAddr,
+    pub legacy_api: bool,
+    pub ingress_peer: Option<IpAddr>,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             bind_address: SocketAddr::from(([127, 0, 0, 1], 8080)),
+            legacy_api: true,
+            ingress_peer: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default)]
+pub struct TelemetryConfig {
+    pub poll_interval_secs: u64,
+    pub token_file: Option<PathBuf>,
+    pub machines: Vec<MachineEnrollment>,
+}
+
+impl Default for TelemetryConfig {
+    fn default() -> Self {
+        Self {
+            poll_interval_secs: 5,
+            token_file: None,
+            machines: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct MachineEnrollment {
+    pub id: String,
+    pub name: String,
+    pub address: IpAddr,
+    pub port: Option<u16>,
+    pub device: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

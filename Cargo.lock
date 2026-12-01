@@ -702,13 +702,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ha-app-kit-ha"
+version = "0.1.8"
+source = "git+https://github.com/jessfraz/ha-app-kit?tag=v0.1.8#df48da20903e39e699f774589a2462477db93851"
+
+[[package]]
+name = "ha-app-ui"
+version = "0.1.8"
+source = "git+https://github.com/jessfraz/ha-app-kit?tag=v0.1.8#df48da20903e39e699f774589a2462477db93851"
+
+[[package]]
 name = "haas-stats"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "clap",
  "dropshot",
  "expectorate",
+ "ha-app-kit-ha",
+ "ha-app-ui",
  "http",
  "openapiv3",
  "parse-display",
@@ -718,10 +731,12 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "subtle",
  "thiserror",
  "tokio",
  "toml",
  "ts-rs",
+ "uuid",
 ]
 
 [[package]]
@@ -1402,6 +1417,8 @@ dependencies = [
  "log",
  "percent-encoding",
  "pin-project-lite",
+ "serde",
+ "serde_json",
  "sync_wrapper",
  "tokio",
  "tower",

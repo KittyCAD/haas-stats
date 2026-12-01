@@ -1,0 +1,15 @@
+{
+  "domain": "haas_stats",
+  "name": "Haas Stats",
+  "after_dependencies": ["hassio"],
+  "codeowners": ["@jessfraz"],
+  "config_flow": true,
+  "dependencies": ["conversation", "frontend", "http", "websocket_api"],
+  "documentation": "https://github.com/KittyCAD/haas-stats",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/KittyCAD/haas-stats/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

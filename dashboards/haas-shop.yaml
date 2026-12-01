@@ -1,0 +1,356 @@
+title: Haas shop
+views:
+  - title: Shop floor
+    path: floor
+    type: sections
+    icon: mdi:factory
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Mill
+            icon: mdi:toolbox-outline
+          - type: markdown
+            entity_id: binary_sensor.haas_mill_alarm_active
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/mill
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_alarm_active
+                state: "on"
+            content: |
+              {% for alarm in (state_attr('binary_sensor.haas_mill_alarm_active', 'alarms') or [])[:2] %}
+              <ha-alert alert-type="error"><strong>{{ alarm.alarm_number }}</strong> {{ alarm.text | e }}</ha-alert>
+              {% endfor %}
+          - type: alert
+            entity: binary_sensor.haas_mill_alarm_active
+            name: Mill alarm
+            pulse: false
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_online
+                state: "on"
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/mill
+          - type: tile
+            entity: sensor.haas_mill_execution
+            name: Execution
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_online
+                state: "on"
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/mill
+          - type: tile
+            entity: binary_sensor.haas_mill_online
+            name: Connection
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/mill
+          - type: tile
+            entity: sensor.haas_mill_last_seen
+            name: Last contact
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_online
+                state_not: "on"
+          - type: tile
+            entity: sensor.haas_mill_cycle_remaining
+            name: Estimated time left
+            visibility:
+              - condition: state
+                entity: sensor.haas_mill_cycle_remaining
+                state_not: [unknown, unavailable]
+              - condition: state
+                entity: sensor.haas_mill_execution
+                state: [Active, ACTIVE, Running, RUNNING]
+              - condition: state
+                entity: binary_sensor.haas_mill_alarm_active
+                state_not: "on"
+      - type: grid
+        cards:
+          - type: heading
+            heading: Lathe
+            icon: mdi:toolbox-outline
+          - type: markdown
+            entity_id: binary_sensor.haas_lathe_alarm_active
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/lathe
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_alarm_active
+                state: "on"
+            content: |
+              {% for alarm in (state_attr('binary_sensor.haas_lathe_alarm_active', 'alarms') or [])[:2] %}
+              <ha-alert alert-type="error"><strong>{{ alarm.alarm_number }}</strong> {{ alarm.text | e }}</ha-alert>
+              {% endfor %}
+          - type: alert
+            entity: binary_sensor.haas_lathe_alarm_active
+            name: Lathe alarm
+            pulse: false
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_online
+                state: "on"
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/lathe
+          - type: tile
+            entity: sensor.haas_lathe_execution
+            name: Execution
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_online
+                state: "on"
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/lathe
+          - type: tile
+            entity: binary_sensor.haas_lathe_online
+            name: Connection
+            tap_action:
+              action: navigate
+              navigation_path: /haas-shop/lathe
+          - type: tile
+            entity: sensor.haas_lathe_last_seen
+            name: Last contact
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_online
+                state_not: "on"
+          - type: tile
+            entity: sensor.haas_lathe_cycle_remaining
+            name: Estimated time left
+            visibility:
+              - condition: state
+                entity: sensor.haas_lathe_cycle_remaining
+                state_not: [unknown, unavailable]
+              - condition: state
+                entity: sensor.haas_lathe_execution
+                state: [Active, ACTIVE, Running, RUNNING]
+              - condition: state
+                entity: binary_sensor.haas_lathe_alarm_active
+                state_not: "on"
+
+  - title: Mill
+    path: mill
+    subview: true
+    back_path: /haas-shop/floor
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Machine status
+          - type: markdown
+            entity_id: binary_sensor.haas_mill_alarm_active
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_alarm_active
+                state: "on"
+            content: |
+              {% for alarm in state_attr('binary_sensor.haas_mill_alarm_active', 'alarms') or [] %}
+              <ha-alert alert-type="error">
+                <strong>{{ alarm.alarm_number }}</strong> {{ alarm.text | e }}
+              {% set timestamp = as_datetime(alarm.timestamp, none) %}
+              {% if timestamp %}<br>{{ as_local(timestamp).strftime('%b %d, %H:%M') }}{% endif %}
+              </ha-alert>
+              {% endfor %}
+          - type: alert
+            entity: binary_sensor.haas_mill_alarm_active
+            name: Mill alarm
+            pulse: false
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_online
+                state: "on"
+          - type: tile
+            entity: binary_sensor.haas_mill_online
+            name: Connection
+          - type: tile
+            entity: sensor.haas_mill_execution
+            name: Execution
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_online
+                state: "on"
+          - type: tile
+            entity: sensor.haas_mill_last_cycle
+            name: Last cycle
+            visibility:
+              - condition: state
+                entity: sensor.haas_mill_last_cycle
+                state_not: [unknown, unavailable]
+          - type: tile
+            entity: sensor.haas_mill_last_seen
+            name: Last contact
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_online
+                state_not: "on"
+          - type: tile
+            entity: sensor.haas_mill_m30_counter_1
+            name: M30 counter
+            visibility:
+              - condition: state
+                entity: sensor.haas_mill_m30_counter_1
+                state_not: [unknown, unavailable]
+      - type: grid
+        cards:
+          - type: custom:haas-tools-card
+            entity: sensor.haas_mill_execution
+          - type: custom:haas-tools-card
+            entity: sensor.haas_mill_execution
+            view: events
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_mill_online
+                state: "on"
+      - type: grid
+        column_span: 2
+        cards:
+          - type: history-graph
+            title: Execution and alarms
+            label_position: below
+            grid_options:
+              columns: full
+            hours_to_show: 4
+            entities:
+              - entity: sensor.haas_mill_execution
+                name: Execution
+              - entity: binary_sensor.haas_mill_alarm_active
+                name: Alarm
+              - entity: binary_sensor.haas_mill_online
+                name: Connection
+          - type: history-graph
+            title: Spindle speed
+            show_names: false
+            grid_options:
+              columns: full
+            hours_to_show: 4
+            entities:
+              - entity: sensor.haas_mill_spindle_speed
+                name: Spindle
+          - type: logbook
+            title: Machine activity
+            grid_options:
+              columns: full
+            hours_to_show: 8
+            target:
+              entity_id:
+                - event.haas_mill_machine_events
+
+  - title: Lathe
+    path: lathe
+    subview: true
+    back_path: /haas-shop/floor
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Machine status
+          - type: markdown
+            entity_id: binary_sensor.haas_lathe_alarm_active
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_alarm_active
+                state: "on"
+            content: |
+              {% for alarm in state_attr('binary_sensor.haas_lathe_alarm_active', 'alarms') or [] %}
+              <ha-alert alert-type="error">
+                <strong>{{ alarm.alarm_number }}</strong> {{ alarm.text | e }}
+              {% set timestamp = as_datetime(alarm.timestamp, none) %}
+              {% if timestamp %}<br>{{ as_local(timestamp).strftime('%b %d, %H:%M') }}{% endif %}
+              </ha-alert>
+              {% endfor %}
+          - type: alert
+            entity: binary_sensor.haas_lathe_alarm_active
+            name: Lathe alarm
+            pulse: false
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_online
+                state: "on"
+          - type: tile
+            entity: binary_sensor.haas_lathe_online
+            name: Connection
+          - type: tile
+            entity: sensor.haas_lathe_execution
+            name: Execution
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_online
+                state: "on"
+          - type: tile
+            entity: sensor.haas_lathe_last_cycle
+            name: Last cycle
+            visibility:
+              - condition: state
+                entity: sensor.haas_lathe_last_cycle
+                state_not: [unknown, unavailable]
+          - type: tile
+            entity: sensor.haas_lathe_last_seen
+            name: Last contact
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_online
+                state_not: "on"
+          - type: tile
+            entity: sensor.haas_lathe_m30_counter_1
+            name: M30 counter
+            visibility:
+              - condition: state
+                entity: sensor.haas_lathe_m30_counter_1
+                state_not: [unknown, unavailable]
+      - type: grid
+        cards:
+          - type: custom:haas-tools-card
+            entity: sensor.haas_lathe_execution
+          - type: custom:haas-tools-card
+            entity: sensor.haas_lathe_execution
+            view: events
+            visibility:
+              - condition: state
+                entity: binary_sensor.haas_lathe_online
+                state: "on"
+      - type: grid
+        column_span: 2
+        cards:
+          - type: history-graph
+            title: Execution and alarms
+            label_position: below
+            grid_options:
+              columns: full
+            hours_to_show: 4
+            entities:
+              - entity: sensor.haas_lathe_execution
+                name: Execution
+              - entity: binary_sensor.haas_lathe_alarm_active
+                name: Alarm
+              - entity: binary_sensor.haas_lathe_online
+                name: Connection
+          - type: history-graph
+            title: Spindle speed
+            show_names: false
+            grid_options:
+              columns: full
+            hours_to_show: 4
+            entities:
+              - entity: sensor.haas_lathe_spindle_speed
+                name: Spindle
+          - type: logbook
+            title: Machine activity
+            grid_options:
+              columns: full
+            hours_to_show: 8
+            target:
+              entity_id:
+                - event.haas_lathe_machine_events

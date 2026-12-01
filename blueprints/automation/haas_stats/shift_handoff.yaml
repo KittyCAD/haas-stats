@@ -1,0 +1,92 @@
+blueprint:
+  name: Haas shift handoff
+  description: >-
+    Send the machine's state, last cycle time, alarm and M30 count at shift
+    change. For a shift-only count, choose a Utility Meter helper reading before
+    its scheduled reset. A controller counter shows the controller's current
+    total.
+  domain: automation
+  source_url: https://github.com/KittyCAD/haas-stats/blob/main/blueprints/automation/haas_stats/shift_handoff.yaml
+  input:
+    handoff_time:
+      name: Handoff time
+      selector:
+        time:
+    execution_entity:
+      name: Machine execution sensor
+      selector:
+        entity:
+          filter:
+            - integration: haas_stats
+              domain: sensor
+    alarm_entity:
+      name: Alarm active sensor
+      selector:
+        entity:
+          filter:
+            - integration: haas_stats
+              domain: binary_sensor
+              device_class: problem
+    last_cycle_entity:
+      name: Last cycle sensor
+      selector:
+        entity:
+          filter:
+            - integration: haas_stats
+              domain: sensor
+              device_class: duration
+    counter_entity:
+      name: M30 counter or shift meter
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+    note_entity:
+      name: Operator note
+      description: Optional Text helper for setup, inspection, or other information for the next shift.
+      default: ""
+      selector:
+        entity:
+          filter:
+            - domain: input_text
+    notify_actions:
+      name: Notification actions
+      description: Choose notification actions and use {{ title }} and {{ message }} in their fields.
+      selector:
+        action:
+
+triggers:
+  - trigger: time
+    at: !input handoff_time
+
+variables:
+  execution_entity: !input execution_entity
+  alarm_entity: !input alarm_entity
+  last_cycle_entity: !input last_cycle_entity
+  counter_entity: !input counter_entity
+  note_entity: !input note_entity
+
+actions:
+  - variables:
+      title: "{{ device_attr(execution_entity, 'name_by_user') or device_attr(execution_entity, 'name') or 'Haas machine' }} handoff"
+      message: >-
+        {% if has_value(execution_entity) -%}
+          State: {{ states(execution_entity) }}.
+        {% else -%}
+          Current machine state is unavailable.
+        {% endif %}
+        {% if has_value(last_cycle_entity) -%}
+          Last cycle: {{ states(last_cycle_entity, with_unit=true) }}.
+        {% endif %}
+        {% if has_value(counter_entity) -%}
+          M30 count: {{ states(counter_entity) }}.
+        {% endif %}
+        {% for alarm in state_attr(alarm_entity, 'alarms') or [] -%}
+          Alarm {{ alarm.alarm_number }}: {{ alarm.text }}.
+        {% endfor %}
+        {% if note_entity and has_value(note_entity) and states(note_entity) | trim -%}
+          Operator note: {{ states(note_entity) }}.
+        {% endif %}
+  - sequence: !input notify_actions
+
+mode: single

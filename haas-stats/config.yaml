@@ -1,0 +1,37 @@
+name: Haas Stats
+version: "0.1.0"
+slug: haas_stats
+description: Read-only Haas NGC telemetry
+url: https://github.com/KittyCAD/haas-stats
+arch:
+  - aarch64
+  - amd64
+image: ghcr.io/kittycad/haas-stats-collector
+startup: application
+boot: auto
+backup: cold
+init: false
+ingress: true
+ingress_port: 8080
+ingress_entry: /setup
+panel_admin: true
+panel_icon: mdi:factory
+ports:
+  8080/tcp: null
+ports_description:
+  8080/tcp: Authenticated read-only telemetry API for external clients
+environment:
+  HAAS_STATS_SUPERVISOR: "true"
+discovery:
+  - haas_stats
+options:
+  poll_interval_secs: 10
+  machines: []
+schema:
+  poll_interval_secs: int(2,300)
+  machines:
+    - id: str
+      name: str
+      address: str
+      port: "port?"
+      device: "str?"

@@ -2,6 +2,8 @@ pub mod app;
 pub mod context;
 pub mod discovery;
 pub mod endpoints;
+mod supervisor;
+mod telemetry;
 
 use std::{fs::File, io::Write, path::Path, sync::Arc};
 
@@ -13,9 +15,13 @@ use crate::{config::ServiceConfig, server::context::Context};
 const DEFAULT_REQUEST_BODY_MAX_BYTES: usize = 1024 * 1024;
 
 pub fn create_api_description() -> Result<ApiDescription<Arc<Context>>> {
+    describe_api(true)
+}
+
+fn describe_api(legacy_api: bool) -> Result<ApiDescription<Arc<Context>>> {
     let mut api = ApiDescription::new();
 
-    for endpoint in endpoints::all_endpoints() {
+    for endpoint in endpoints::all_endpoints(legacy_api) {
         api.register(endpoint).context("register endpoint")?;
     }
 
@@ -39,7 +45,7 @@ pub async fn create_server(
     config: ServiceConfig,
     spec_file: Option<&Path>,
 ) -> Result<(dropshot::HttpServer<Arc<Context>>, Arc<Context>)> {
-    let mut api = create_api_description()?;
+    let mut api = describe_api(config.server.legacy_api)?;
     let schema = get_openapi(&mut api)?;
 
     if let Some(spec_file) = spec_file {
@@ -47,8 +53,7 @@ pub async fn create_server(
         buffer.write_all(serde_json::to_string_pretty(&schema)?.as_bytes())?;
     }
 
-    let context = Arc::new(Context::new(config.clone(), schema));
-    context.start_auto_discovery();
+    let context = Arc::new(Context::new(config.clone(), schema)?);
 
     let logger = ConfigLogging::StderrTerminal {
         level: ConfigLoggingLevel::Info,
@@ -67,6 +72,8 @@ pub async fn create_server(
         .map_err(|error| anyhow!("failed to create server: {error}"))?
         .start();
 
+    supervisor::announce_if_configured(&config)?;
+    context.start_auto_discovery();
     Ok((server, context))
 }
 

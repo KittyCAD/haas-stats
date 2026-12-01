@@ -9,3 +9,11 @@
 /app/tailwind.config.js
 /app/vite.config.d.ts
 /app/vite.config.js
+/.venv/
+/.pytest_cache/
+/.ruff_cache/
+/dist/
+/collector.toml
+/.env
+__pycache__/
+custom_components/haas_stats/_app_kit/

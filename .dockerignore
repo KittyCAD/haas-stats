@@ -5,8 +5,11 @@ app/dist
 app/node_modules
 app/storybook-static
 target
+.venv
+.pytest_cache
+.ruff_cache
+dist
 *.sh
-LICENSE
 Makefile
 .dockerignore
 rustfmt.toml

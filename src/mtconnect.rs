@@ -520,7 +520,7 @@ pub struct Haas {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Alarms {
-    #[serde(rename = "Alarm")]
+    #[serde(default, rename = "Alarm")]
     pub alarms: Vec<Alarm>,
 }
 
@@ -1001,7 +1001,7 @@ impl StatusReport {
     }
 }
 
-#[derive(Debug, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DeviceStatus {
     pub name: String,
@@ -1024,7 +1024,7 @@ pub struct StatusField {
     pub sequence: Sequence,
 }
 
-#[derive(Debug, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct AlarmStatus {
     pub alarm_number: u32,
@@ -1048,7 +1048,7 @@ pub struct EventLogReport {
     pub devices: Vec<DeviceEventLog>,
 }
 
-#[derive(Debug, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DeviceEventLog {
     pub name: String,
@@ -1059,7 +1059,7 @@ pub struct DeviceEventLog {
     pub notes: Vec<String>,
 }
 
-#[derive(Debug, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct EventLogEntry {
     pub index: u32,
@@ -1084,7 +1084,7 @@ pub struct ToolInventoryReport {
     pub devices: Vec<DeviceToolInventory>,
 }
 
-#[derive(Debug, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct DeviceToolInventory {
     pub name: String,
@@ -1108,7 +1108,7 @@ pub enum ToolTableKind {
     Unknown,
 }
 
-#[derive(Debug, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct ToolEntry {
     pub tool_id: String,
@@ -1120,7 +1120,7 @@ pub struct ToolEntry {
     pub sequence: Sequence,
 }
 
-#[derive(Debug, JsonSchema, Serialize)]
+#[derive(Debug, Clone, JsonSchema, Serialize)]
 #[cfg_attr(feature = "ts-rs-export", derive(ts_rs::TS))]
 pub struct ToolDetailField {
     pub label: String,
@@ -1195,7 +1195,7 @@ pub fn event_log_report(streams: &MtConnectStreams) -> EventLogReport {
     }
 }
 
-fn device_event_log(device: &DeviceStream) -> DeviceEventLog {
+pub(crate) fn device_event_log(device: &DeviceStream) -> DeviceEventLog {
     let Some(event_log_message) = message_by_id(device, "elog") else {
         return DeviceEventLog {
             name: device.name.clone(),
@@ -1236,7 +1236,7 @@ fn device_event_log(device: &DeviceStream) -> DeviceEventLog {
     }
 }
 
-fn device_tool_inventory(device: &DeviceStream, units: Option<&UnitsMap>) -> DeviceToolInventory {
+pub(crate) fn device_tool_inventory(device: &DeviceStream, units: Option<&UnitsMap>) -> DeviceToolInventory {
     let Some(definition) = ToolTableDefinition::from_device(device) else {
         return DeviceToolInventory {
             name: device.name.clone(),
@@ -1487,14 +1487,14 @@ fn has_stream_value(device: &DeviceStream, data_item_id: &str) -> bool {
     stream_value_by_id(device, data_item_id).is_some()
 }
 
-fn message_by_id<'a>(device: &'a DeviceStream, data_item_id: &str) -> Option<&'a Message> {
+pub(crate) fn message_by_id<'a>(device: &'a DeviceStream, data_item_id: &str) -> Option<&'a Message> {
     for component in &device.component_streams {
         if let Some(events) = &component.events {
             for item in &events.items {
-                if let StreamData::Message(message) = item {
-                    if message.meta.data_item_id.0 == data_item_id {
-                        return Some(message);
-                    }
+                if let StreamData::Message(message) = item
+                    && message.meta.data_item_id.0 == data_item_id
+                {
+                    return Some(message);
                 }
             }
         }
@@ -1506,19 +1506,19 @@ fn stream_value_by_id<'a>(device: &'a DeviceStream, data_item_id: &str) -> Optio
     for component in &device.component_streams {
         if let Some(events) = &component.events {
             for item in &events.items {
-                if let StreamData::Message(message) = item {
-                    if message.meta.data_item_id.0 == data_item_id {
-                        return Some(&message.meta);
-                    }
+                if let StreamData::Message(message) = item
+                    && message.meta.data_item_id.0 == data_item_id
+                {
+                    return Some(&message.meta);
                 }
             }
         }
         if let Some(samples) = &component.samples {
             for item in &samples.items {
-                if let Some((_, value, _)) = stream_data_parts(item) {
-                    if value.data_item_id.0 == data_item_id {
-                        return Some(value);
-                    }
+                if let Some((_, value, _)) = stream_data_parts(item)
+                    && value.data_item_id.0 == data_item_id
+                {
+                    return Some(value);
                 }
             }
         }
@@ -1698,7 +1698,7 @@ fn render_status_fields(out: &mut String, title: &str, fields: &[StatusField]) {
     }
 }
 
-fn device_status(device: &DeviceStream, units: Option<&UnitsMap>) -> DeviceStatus {
+pub(crate) fn device_status(device: &DeviceStream, units: Option<&UnitsMap>) -> DeviceStatus {
     let mut status = DeviceStatus {
         name: device.name.clone(),
         uuid: device.uuid.clone(),

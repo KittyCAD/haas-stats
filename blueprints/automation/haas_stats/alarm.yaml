@@ -1,0 +1,96 @@
+blueprint:
+  name: Haas machine alarm
+  description: >-
+    Notify on a sustained alarm. The alert opens the machine dashboard and is
+    removed when the controller confirms the alarm has cleared. A lost
+    connection leaves the existing notification in place.
+  domain: automation
+  source_url: https://github.com/KittyCAD/haas-stats/blob/main/blueprints/automation/haas_stats/alarm.yaml
+  input:
+    alarm_entity:
+      name: Alarm active sensor
+      selector:
+        entity:
+          filter:
+            - integration: haas_stats
+              domain: binary_sensor
+              device_class: problem
+    notify_action:
+      name: Companion notification action
+      description: Enter your phone's action name from Developer tools → Actions, for example notify.mobile_app_shop_phone.
+      selector:
+        text:
+    delay_seconds:
+      name: Delay before notifying
+      description: Ignore alarms that clear within this interval.
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 900
+          unit_of_measurement: seconds
+          mode: box
+    dashboard_path:
+      name: Machine view
+      description: Use the relative dashboard path, such as /haas-shop/mill.
+      selector:
+        text:
+
+variables:
+  alarm_entity: !input alarm_entity
+  dashboard_path: !input dashboard_path
+  tag: "haas-alarm-{{ device_id(alarm_entity) or alarm_entity }}"
+
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id: !input alarm_entity
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.platform != 'state' or trigger.from_state is none
+         or trigger.to_state is none
+         or trigger.from_state.state != trigger.to_state.state
+         or trigger.from_state.attributes.get('alarms') != trigger.to_state.attributes.get('alarms') }}
+
+actions:
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: !input alarm_entity
+            state: "on"
+        sequence:
+          - delay:
+              seconds: !input delay_seconds
+          - condition: state
+            entity_id: !input alarm_entity
+            state: "on"
+          - action: !input notify_action
+            data:
+              title: "{{ device_attr(alarm_entity, 'name_by_user') or device_attr(alarm_entity, 'name') or 'Haas machine' }} alarm"
+              message: >-
+                {% set alarms = state_attr(alarm_entity, 'alarms') or [] %}
+                {%- for alarm in alarms -%}
+                  {{ alarm.alarm_number }} {{ alarm.text }}{{ '; ' if not loop.last }}
+                {%- else -%}
+                  The control reports an active alarm.
+                {%- endfor %}
+              data:
+                tag: "{{ tag }}"
+                url: "{{ dashboard_path }}"
+                clickAction: "{{ dashboard_path }}"
+      - conditions:
+          - condition: state
+            entity_id: !input alarm_entity
+            state: "off"
+        sequence:
+          - action: !input notify_action
+            data:
+              message: clear_notification
+              data:
+                tag: "{{ tag }}"
+
+mode: restart
+max_exceeded: silent
