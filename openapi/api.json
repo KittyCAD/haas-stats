@@ -921,7 +921,7 @@
     },
     "description": "Local Haas MTConnect status service.",
     "title": "Haas Stats API",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "openapi": "3.0.3",
   "paths": {

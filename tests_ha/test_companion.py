@@ -25,9 +25,11 @@ from custom_components.haas_stats.coordinator import HaasConfigEntry
 from custom_components.haas_stats.diagnostics import (
     async_get_config_entry_diagnostics,
 )
+from custom_components.haas_stats.repairs import VERSION_REPAIR
 
 pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
+_LOADED_VERSION = str(VERSION_REPAIR.loaded_version)
 _TOKEN = "synthetic-collector-reader"
 _NAME = "Fixture Mill"
 _MACHINE_ID = "fixture-mill"
@@ -82,7 +84,7 @@ class Collector:
     alarm_known: bool = True
     alarm: bool = True
     token: str = _TOKEN
-    version: str = "0.2.0"
+    version: str = _LOADED_VERSION
     events: list[JsonObjectType] = field(
         default_factory=lambda: [_event("alarm_raised", 1)]
     )
@@ -258,12 +260,12 @@ async def test_native_repair_tracks_fresh_version_evidence(
     issues = ir.async_get(hass)
     issue_id = f"{entry.entry_id}_version_mismatch"
     assert issues.async_get_issue(DOMAIN, issue_id) is None
-    collector.version = "0.2.1"
+    collector.version = "0.2.0"
     await entry.runtime_data.async_refresh()
     issue = issues.async_get_issue(DOMAIN, issue_id)
     assert issue is not None
     assert issue.is_fixable
-    collector.version = "0.2.0"
+    collector.version = _LOADED_VERSION
     await entry.runtime_data.async_refresh()
     assert issues.async_get_issue(DOMAIN, issue_id) is None
 

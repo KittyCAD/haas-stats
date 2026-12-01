@@ -40,7 +40,7 @@ history shown in the dashboard.
 For a collector on another host, configure `telemetry.token_file` and use
 Bearer authentication over a trusted connection. The API is described by
 [OpenAPI](openapi/api.json). The standalone image is
-`ghcr.io/kittycad/haas-stats-collector:0.2.0`.
+`ghcr.io/kittycad/haas-stats-collector:0.2.1`.
 
 The `probe`, `current`, `sample`, `doctor`, and `scan` CLI commands can also
 talk to a machine directly.
