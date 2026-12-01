@@ -14,7 +14,7 @@ dropshot = { git = "https://github.com/KittyCAD/dropshot.git", branch = "tokio-r
 ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.8" }
 http = "1"
 parse-display = "0.11.0"
-quick-xml = { version = "0.40", features = ["serialize"] }
+quick-xml = { version = "0.42", features = ["serialize"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 schemars = "0.8"
 semver = "1"
