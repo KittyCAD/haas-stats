@@ -11,7 +11,7 @@ anyhow = "1.0"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 clap = { version = "4.5", features = ["derive", "env"] }
 dropshot = { git = "https://github.com/KittyCAD/dropshot.git", branch = "tokio-rustls" }
-ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.9" }
+ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.23" }
 http = "1"
 parse-display = "0.11.0"
 quick-xml = { version = "0.42", features = ["serialize"] }
