@@ -45,6 +45,10 @@ async fn run_tool_command(args: &Cli, command: Command) -> Result<()> {
         _ => OutputFormat::from_cli(args),
     };
 
+    if let Command::Machines(command) = &command {
+        return haas_stats::enrollment::run(args, command);
+    }
+
     if let Command::Scan(scan_args) = &command {
         return run_scan(args, scan_args, output_format).await;
     }
@@ -56,7 +60,7 @@ async fn run_tool_command(args: &Cli, command: Command) -> Result<()> {
     let haas = ClientSettings::from_args(args).client(required_ip(args)?)?;
     match &command {
         Command::ListDevices => run_list_devices(args, &haas, output_format).await,
-        Command::Scan(_) => bail!("scan command reached single-machine dispatch unexpectedly"),
+        Command::Scan(_) | Command::Machines(_) => bail!("local command reached single-machine dispatch unexpectedly"),
         Command::Doctor => run_doctor(args, &haas, output_format).await,
         Command::Status => run_status(args, &haas, output_format).await,
         Command::Probe | Command::Current(_) | Command::Sample(_) => {
@@ -78,7 +82,7 @@ async fn run_cached_command(args: &Cli, command: &Command, output_format: Output
         Command::Probe | Command::Current(_) | Command::Sample(_) => {
             run_cached_mtconnect_request(args, &cache, command, output_format).await
         }
-        Command::Scan(_) => bail!("scan command reached cached dispatch unexpectedly"),
+        Command::Scan(_) | Command::Machines(_) => bail!("local command reached cached dispatch unexpectedly"),
     }
 }
 

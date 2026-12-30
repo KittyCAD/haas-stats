@@ -7,13 +7,13 @@ serve bind="127.0.0.1:8080":
     cargo run -- --bind-address {{bind}}
 
 lint:
-    cargo clippy --all --benches --tests --examples --all-features -- -D warnings
+    cargo-clippy clippy --locked --all --benches --tests --examples --all-features -- -D warnings
 
 test:
     cargo nextest run --all-features
 
 ha-bundle:
-    uv run --frozen python scripts/build-integration.py --install-test-helper
+    uv run --frozen python scripts/build-integration.py --output dist
 
 ha-test: ha-bundle build
     uv run --frozen pytest

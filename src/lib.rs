@@ -1,6 +1,7 @@
 pub mod cli;
 pub mod client;
 pub mod config;
+pub mod enrollment;
 pub mod error;
 pub mod haas;
 pub mod machine;
