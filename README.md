@@ -40,7 +40,21 @@ history shown in the dashboard.
 For a collector on another host, configure `telemetry.token_file` and use
 Bearer authentication over a trusted connection. The API is described by
 [OpenAPI](openapi/api.json). The standalone image is
-`ghcr.io/kittycad/haas-stats-collector:0.2.1`.
+`ghcr.io/kittycad/haas-stats-collector:0.3.0`.
+
+## Enroll machines from the CLI
+
+Install with `nix profile install github:KittyCAD/haas-stats`. Start with a
+private copy of [collector.example.toml](collector.example.toml).
+
+```sh
+haas-stats --config collector.toml machines list
+haas-stats --config collector.toml machines add --id mill-02 --name "Mill 02" --address 192.0.2.11 --dry-run
+```
+
+Remove `--dry-run` to append the machine. Restart the collector, or deploy the
+updated file through its normal configuration management. Neither command
+contacts a controller. For Supervisor installations edit the app options instead.
 
 The `probe`, `current`, `sample`, `doctor`, and `scan` CLI commands can also
 talk to a machine directly.

@@ -59,6 +59,9 @@ pub struct Cli {
 #[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
 #[command(rename_all = "kebab-case")]
 pub enum Command {
+    /// Inspect or extend the enrollment in an existing --config TOML file.
+    #[command(subcommand)]
+    Machines(Machines),
     ListDevices,
     Scan(ScanArgs),
     Doctor,
@@ -66,6 +69,24 @@ pub enum Command {
     Probe,
     Current(StreamQueryArgs),
     Sample(SampleArgs),
+}
+
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+pub enum Machines {
+    /// Print enrolled machines, without probing the network.
+    List,
+    /// Add a controller. Restart the collector to use the updated configuration.
+    Add {
+        #[arg(long)]
+        id: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        address: IpAddr,
+        /// Validate and show the result without modifying the file.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
@@ -103,7 +124,7 @@ pub struct ScanArgs {
 impl Command {
     pub fn mtconnect_endpoint(&self) -> Option<&'static str> {
         match self {
-            Command::ListDevices => None,
+            Command::ListDevices | Command::Machines(_) => None,
             Command::Scan(_) => None,
             Command::Doctor => None,
             Command::Status => Some("current"),
